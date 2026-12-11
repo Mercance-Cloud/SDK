@@ -10,6 +10,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cors"
+version = "0.1.0"
+
+[[package]]
 name = "graft"
 version = "0.1.0"
 dependencies = [
