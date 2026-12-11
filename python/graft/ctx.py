@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, quote
 
 from ._link import GraftError
 
-_SERVICE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+_SERVICE_NAME = re.compile(r"^([a-z0-9-]{1,63}@)?[A-Za-z0-9_-]+$")
 
 
 class Refused(Exception):
@@ -107,7 +107,7 @@ class Ctx:
         (status, body). It works only if graft-engine's config puts both in a common `network` group;
         otherwise the status is 403."""
         if not _SERVICE_NAME.match(name or ""):
-            raise ValueError(f"graft: bad service name {name!r} (letters, digits, - and _)")
+            raise ValueError(f"graft: bad service name {name!r} (letters, digits, - and _; account@service for another account's)")
         if isinstance(body, str):
             body = body.encode()
         if not path.startswith("/"):

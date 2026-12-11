@@ -28,6 +28,23 @@ func TestAServiceCallWithoutALeadingSlashStillWorks(t *testing.T) {
 	}
 }
 
+func TestAnotherAccountsServiceIsNamedAccountAtService(t *testing.T) {
+	f := &fakeTransport{status: 200}
+	handlerWith(f).Service("beta@notes", "GET", "/items", nil)
+	if f.last.uri != "/service/beta@notes/items" {
+		t.Fatalf("got %+v", f.last)
+	}
+	f.last = seen{}
+	for _, bad := range []string{"@notes", "beta@", "Beta@notes", "a@b@c", "a/b@c", "beta@no/tes", "be ta@notes"} {
+		if _, _, err := handlerWith(f).Service(bad, "GET", "/", nil); err == nil {
+			t.Fatalf("%q was accepted", bad)
+		}
+	}
+	if f.last != (seen{}) {
+		t.Fatalf("something was sent: %+v", f.last)
+	}
+}
+
 func TestAServiceNameThatIsNotAProcessIDIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	f := &fakeTransport{status: 200}
 	for _, bad := range []string{"", "a/b", "a b", "../x", "a?b"} {

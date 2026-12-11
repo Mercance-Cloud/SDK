@@ -60,8 +60,14 @@ impl Ctx {
     /// status and body. It works only if graft-engine's config puts both executables in a common
     /// `network` group; otherwise the status is 403. `path` may carry a query string.
     pub fn service(&self, name: &str, method: &str, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err(format!("graft: bad service name {name:?} (letters, digits, - and _)"));
+        // a service of your own is a plain name; one of another account is `account@service`
+        let (account, service) = match name.split_once('@') {
+            Some((a, s)) => (Some(a), s),
+            None => (None, name),
+        };
+        let account_ok = account.map_or(true, |a| !a.is_empty() && a.len() <= 63 && a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
+        if !account_ok || service.is_empty() || !service.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(format!("graft: bad service name {name:?} (letters, digits, - and _; account@service for another account's)"));
         }
         let path = if path.starts_with('/') { path.to_string() } else { format!("/{path}") };
         self.cache.call(&method.to_ascii_uppercase(), &format!("/service/{name}{path}"), body)

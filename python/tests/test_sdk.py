@@ -467,6 +467,31 @@ class PipeTests(unittest.TestCase):
         self.assertEqual(len(seen), 2)
         self.assertEqual(len(fake.calls), 1, "the empty channel was refused before anything was sent")
 
+    def test_another_accounts_service_is_named_account_at_service(self):
+        app = graft.App()
+
+        @app.get("/x")
+        def x(c):
+            c.string(200, str(c.service("beta@notes", "GET", "/items")[0]))
+
+        fake = FakeOS(200, b"")
+        fake.run(app, ["--graft-batch=1"], req("GET", "/x"), 1)
+        self.assertEqual(fake.calls[0][1], "/service/beta@notes/items")
+        for bad in ["@notes", "beta@", "Beta@notes", "a@b@c", "a/b@c", "beta@no/tes"]:
+            app = graft.App()
+
+            @app.get("/bad")
+            def bad_call(c, name=bad):
+                try:
+                    c.service(name, "GET", "/")
+                except ValueError as e:
+                    c.string(400, str(e))
+
+            fake = FakeOS(200, b"")
+            fake.run(app, ["--graft-batch=1"], req("GET", "/bad"), 1)
+            self.assertEqual(fake.answers[0].status, 400, bad)
+            self.assertEqual(fake.calls, [], bad)
+
     def test_a_bad_service_name_is_refused_before_anything_is_sent(self):
         app = graft.App()
 

@@ -8,7 +8,7 @@ import { Router } from "./router.ts";
 import { MemTransport, TestClient } from "./testkit.ts";
 import type { Schedule } from "./schedule.ts";
 
-const SERVICE_NAME = /^[A-Za-z0-9_-]+$/;
+const SERVICE_NAME = /^([a-z0-9-]{1,63}@)?[A-Za-z0-9_-]+$/;
 const CRON_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
 const IMPORTED_NS = BigInt(Date.now()) * 1_000_000n; // the earliest this script can measure itself
 
@@ -344,7 +344,7 @@ export class App {
   }
 
   service(name: string, method: string, path: string, body: string | Buffer = Buffer.alloc(0)): Promise<Reply> {
-    if (!SERVICE_NAME.test(name)) return Promise.reject(new Error(`graft: bad service name ${JSON.stringify(name)} (letters, digits, - and _)`));
+    if (!SERVICE_NAME.test(name)) return Promise.reject(new Error(`graft: bad service name ${JSON.stringify(name)} (letters, digits, - and _; account@service for another account's)`));
     if (!path.startsWith("/")) path = "/" + path;
     return this.#caller(method.toUpperCase(), `/service/${name}${path}`, Buffer.from(body));
   }

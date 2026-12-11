@@ -130,9 +130,21 @@ func (a *App) Service(name, method, path string, body []byte) (int, []byte, erro
 	return callService(a.cache, name, method, path, body)
 }
 
+// serviceNameOK: a service of your own is a plain name; one of another account is `account@service`.
+func serviceNameOK(name string) bool {
+	if i := strings.IndexByte(name, '@'); i >= 0 {
+		account := name[:i]
+		if account == "" || len(account) > 63 || strings.Trim(account, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+			return false
+		}
+		name = name[i+1:]
+	}
+	return name != "" && strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == ""
+}
+
 func callService(c *Cache, name, method, path string, body []byte) (int, []byte, error) {
-	if name == "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
-		return 0, nil, fmt.Errorf("graft: bad service name %q (letters, digits, - and _)", name)
+	if !serviceNameOK(name) {
+		return 0, nil, fmt.Errorf("graft: bad service name %q (letters, digits, - and _; account@service for another account's)", name)
 	}
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path

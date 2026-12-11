@@ -503,6 +503,28 @@ fn a_handler_calls_another_service_over_the_pipe() {
 }
 
 #[test]
+fn another_accounts_service_is_named_account_at_service_and_malformed_names_are_refused() {
+    let mut app = App::new();
+    app.get("/x", |c: &mut Ctx| match c.service("beta@notes", "GET", "/items", b"") {
+        Ok((s, _)) => c.status(s),
+        Err(e) => c.string(500, &e),
+    });
+    let o = under_graft_engine(&app, &["--graft-batch=1"], req("GET", "/x", ""), 204, "", 1);
+    assert_eq!(o.calls[0].uri.as_str(), "/service/beta@notes/items");
+    for bad in ["@notes", "beta@", "Beta@notes", "a@b@c", "a/b@c", "beta@no/tes"] {
+        let mut app = App::new();
+        let name = bad.to_string();
+        app.get("/bad", move |c: &mut Ctx| match c.service(&name, "GET", "/", b"") {
+            Err(e) => c.string(400, &e),
+            Ok(_) => c.status(200),
+        });
+        let o = under_graft_engine(&app, &["--graft-batch=1"], req("GET", "/bad", ""), 200, "", 1);
+        assert_eq!(o.answers[0].status, 400, "{bad}");
+        assert!(o.calls.is_empty(), "{bad}");
+    }
+}
+
+#[test]
 fn a_service_name_that_is_not_a_process_id_is_refused_before_anything_is_sent() {
     let mut app = App::new();
     app.get("/bad", |c: &mut Ctx| match c.service("a/b", "GET", "/", b"") {

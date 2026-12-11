@@ -125,6 +125,30 @@ test("a call outside graft-engine says so", async () => {
   await assert.rejects(quiet().service("x", "GET", "/"), /not running under graft-engine/);
 });
 
+test("another account's service is named account@service, and malformed names are refused", async () => {
+  const app = quiet();
+  app.get("/ok", async (c) => {
+    const r = await c.service("beta@notes", "GET", "/items");
+    c.string(200, String(r.status));
+  });
+  const { calls } = await play(app, raw("GET", "/ok"), { onCall: () => ({ status: 200, body: "" }) });
+  assert.equal(calls[0].target, "/service/beta@notes/items");
+  for (const bad of ["@notes", "beta@", "Beta@notes", "a@b@c", "a/b@c", "beta@no/tes"]) {
+    const a = quiet();
+    a.get("/bad", async (c) => {
+      try {
+        await c.service(bad, "GET", "/");
+        c.string(200, "sent");
+      } catch {
+        c.string(400, "refused");
+      }
+    });
+    const out = await play(a, raw("GET", "/bad"));
+    assert.equal(out.answers[0].status, 400, bad);
+    assert.equal(out.calls.length, 0, bad);
+  }
+});
+
 test("a bad service name is refused before anything is sent", async () => {
   const app = quiet();
   app.get("/s", async (c) => {
