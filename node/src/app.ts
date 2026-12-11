@@ -2,7 +2,10 @@ import { ByteReader, encodeResponse, MAX_BODY_BYTES, MAX_HEADER_BYTES } from "./
 import type { Headers, Request } from "./http.ts";
 import { GraftError, Link } from "./link.ts";
 import type { Write } from "./link.ts";
+import { corsJson, enginePattern } from "./manifest.ts";
+import type { Cors, Manifest } from "./manifest.ts";
 import { Router } from "./router.ts";
+import { MemTransport, TestClient } from "./testkit.ts";
 import type { Schedule } from "./schedule.ts";
 
 const SERVICE_NAME = /^[A-Za-z0-9_-]+$/;
@@ -20,10 +23,15 @@ export class HttpError extends Error {
 
 type Reply = { status: number; body: Buffer };
 
+/** What the cache calls to reach graft-engine: the pipe in production, an in-memory stand-in in a test. */
+interface Caller {
+  call(method: string, target: string, body?: Buffer): Promise<Reply>;
+}
+
 /** This process's slice of graft-engine's cache. Keys belong to this process only: graft-engine adds the process ID in front. */
 export class Cache {
-  #link: Link;
-  constructor(link: Link) {
+  #link: Caller;
+  constructor(link: Caller) {
     this.#link = link;
   }
   async #ok(what: string, r: Reply): Promise<Reply> {
@@ -84,6 +92,11 @@ export class Ctx {
     } catch {
       throw new HttpError(400, "the body is not valid JSON");
     }
+  }
+
+  /** The current time. Use it instead of `new Date()` in a handler so that a test can set and advance it. */
+  now(): Date {
+    return this.#app.now();
   }
 
   /** The caller's address as graft-engine saw it; a client cannot choose it. Empty when graft-engine did not say. */
@@ -194,14 +207,68 @@ export class App {
   #crons = new Map<string, { spec: string; fn: Handler }>();
   #link = new Link();
   #log: (line: string) => void;
+  // Where calls to graft-engine go (the pipe; a test swaps it) and what time handlers see.
+  #caller: Caller["call"] = (m, t, b) => this.#link.call(m, t, b);
+  #clock: () => Date = () => new Date();
+  // What the manifest reports.
+  #decls: { method: string; path: string }[] = [];
+  #cors: Cors | null = null;
+  #corsPaths: [string, Cors][] = [];
 
   constructor(opts: { log?: (line: string) => void } = {}) {
     this.#log = opts.log ?? ((s) => console.error(s));
-    this.cache = new Cache(this.#link);
+    this.cache = new Cache({ call: (m, t, b) => this.#caller(m, t, b) });
+  }
+
+  /** The current time handlers see. */
+  now(): Date {
+    return this.#clock();
   }
 
   route(method: string, pattern: string, fn: Handler): void {
     this.#router.add(method, pattern, fn);
+    this.#declare(method.toUpperCase(), enginePattern(pattern));
+  }
+
+  #declare(method: string, path: string): void {
+    if (!this.#decls.some((d) => d.method === method && d.path === path)) this.#decls.push({ method, path });
+  }
+
+  /** Sets the CORS rule for every path that has no rule of its own. Call it once. */
+  cors(rule: Cors): void {
+    if (this.#cors !== null) throw new Error("graft: cors: the app's cors rule is set twice");
+    this.#cors = rule;
+  }
+
+  /** Sets the CORS rule for the paths of one route pattern (translated the way routes are: "/public/*rest" covers "/public/*"). A path has at most one rule. */
+  corsPath(pattern: string, rule: Cors): void {
+    const path = enginePattern(pattern);
+    if (this.#corsPaths.some(([p]) => p === path)) throw new Error(`graft: corsPath: ${JSON.stringify(path)} already has a cors rule`);
+    this.#corsPaths.push([path, rule]);
+  }
+
+  /** What `--graft-manifest` prints: the routes in the form graft-engine can serve, and the CORS rules. */
+  manifest(): Manifest {
+    const m: Manifest = { graft_manifest: 1, sdk: "node", routes: this.#decls.map((d) => ({ ...d })) };
+    if (this.#cors !== null || this.#corsPaths.length > 0) {
+      m.cors = {};
+      if (this.#cors !== null) m.cors.default = corsJson(this.#cors);
+      if (this.#corsPaths.length > 0) m.cors.paths = this.#corsPaths.map(([path, r]) => ({ path, ...corsJson(r) }));
+    }
+    return m;
+  }
+
+  /** A client to test this app without graft-engine: its cache becomes in-memory and its clock the test's. Calling it again starts over. */
+  test(): TestClient {
+    const mem = new MemTransport();
+    this.#caller = (m, t, b) => mem.call(m, t, b);
+    this.#clock = () => new Date(mem.now);
+    return new TestClient(this, mem);
+  }
+
+  /** Runs one request through the router and handler (what a real run does for each request, and what the test client calls). */
+  dispatch(req: Request): Promise<{ status: number; headers: Headers; body: Buffer }> {
+    return this.#handle(req);
   }
   get(pattern: string, fn: Handler): void {
     this.route("GET", pattern, fn);
@@ -248,7 +315,8 @@ export class App {
     on: { onConnect?: (c: Ctx) => string[] | void | Promise<string[] | void>; onMessage?: Handler; onClose?: Handler },
   ): void {
     const refuse = (c: Ctx) => c.string(400, "this path is for websocket clients");
-    this.get(path, async (c) => {
+    this.#declare("WS", enginePattern(path));
+    this.#router.add("GET", path, async (c) => {
       if (!on.onConnect || c.header("X-Graft-WS") !== "connect") return refuse(c);
       let channels: string[] | void;
       try {
@@ -259,11 +327,11 @@ export class App {
       }
       c.wsAccept(...(channels ?? []));
     });
-    this.post(path, async (c) => {
+    this.#router.add("POST", path, async (c) => {
       if (!on.onMessage || c.header("X-Graft-WS") !== "message") return refuse(c);
       await on.onMessage(c);
     });
-    this.delete(path, async (c) => {
+    this.#router.add("DELETE", path, async (c) => {
       if (c.header("X-Graft-WS") !== "close") return refuse(c);
       await on.onClose?.(c);
       c.status(204);
@@ -272,18 +340,17 @@ export class App {
 
   /** A call to graft-engine over the pipe (cache, cron, websocket, service). */
   call(method: string, target: string, body: Buffer = Buffer.alloc(0)): Promise<Reply> {
-    return this.#link.call(method, target, body);
+    return this.#caller(method, target, body);
   }
 
   service(name: string, method: string, path: string, body: string | Buffer = Buffer.alloc(0)): Promise<Reply> {
     if (!SERVICE_NAME.test(name)) return Promise.reject(new Error(`graft: bad service name ${JSON.stringify(name)} (letters, digits, - and _)`));
     if (!path.startsWith("/")) path = "/" + path;
-    return this.#link.call(method.toUpperCase(), `/service/${name}${path}`, Buffer.from(body));
+    return this.#caller(method.toUpperCase(), `/service/${name}${path}`, Buffer.from(body));
   }
 
-  /** The init run: the steps in order, then the cron registration (this SDK has no cron jobs, so it registers none). Null when it went well, else why not. */
-  async runInit(input: ByteReader, write: Write): Promise<string | null> {
-    this.#link.attach(input, write);
+  /** The init steps, in order: null when they all went well, else why not. */
+  async runSteps(): Promise<string | null> {
     for (const [i, step] of this.#inits.entries()) {
       try {
         await step(this.cache);
@@ -291,6 +358,14 @@ export class App {
         return `graft: init step ${i + 1} failed: ${(e as Error).message}`;
       }
     }
+    return null;
+  }
+
+  /** The init run: the steps in order, then the cron registration (this SDK has no cron jobs, so it registers none). Null when it went well, else why not. */
+  async runInit(input: ByteReader, write: Write): Promise<string | null> {
+    this.#link.attach(input, write);
+    const failed = await this.runSteps();
+    if (failed !== null) return failed;
     try {
       const lines = [...this.#crons.keys()].sort().map((k) => `${k} ${this.#crons.get(k)!.spec}\n`).join("");
       const r = await this.#link.call("PUT", "/cron", Buffer.from(lines));
@@ -384,6 +459,10 @@ export class App {
     // stdout belongs to the protocol: a stray console.log must not corrupt it
     const protocolOut = process.stdout.write.bind(process.stdout) as (b: Buffer, cb: (e?: Error | null) => void) => boolean;
     process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+    if (argv.includes("--graft-manifest")) {
+      await new Promise<void>((resolve, reject) => protocolOut(Buffer.from(JSON.stringify(this.manifest()) + "\n"), (e) => (e ? reject(e) : resolve())));
+      process.exit(0);
+    }
     const input = new ByteReader();
     process.stdin.on("data", (b: Buffer) => input.push(b));
     process.stdin.on("end", () => input.end());
