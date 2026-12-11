@@ -48,8 +48,9 @@ impl App {
         fn refuse(c: &mut Ctx) {
             c.string(400, "this path is for websocket clients");
         }
+        self.declare("WS", crate::manifest::engine_pattern(path));
         let connect = ws.connect;
-        self.get(path, move |c: &mut Ctx| match (&connect, c.header("X-Graft-WS") == "connect") {
+        self.add_route("GET", path, move |c: &mut Ctx| match (&connect, c.header("X-Graft-WS") == "connect") {
             (Some(f), true) => match f(c) {
                 Ok(channels) => {
                     let names: Vec<&str> = channels.iter().map(String::as_str).collect();
@@ -60,12 +61,12 @@ impl App {
             _ => refuse(c),
         });
         let message = ws.message;
-        self.post(path, move |c: &mut Ctx| match (&message, c.header("X-Graft-WS") == "message") {
+        self.add_route("POST", path, move |c: &mut Ctx| match (&message, c.header("X-Graft-WS") == "message") {
             (Some(f), true) => f(c),
             _ => refuse(c),
         });
         let close = ws.close;
-        self.delete(path, move |c: &mut Ctx| {
+        self.add_route("DELETE", path, move |c: &mut Ctx| {
             if c.header("X-Graft-WS") != "close" {
                 return refuse(c);
             }

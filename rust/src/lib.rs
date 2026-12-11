@@ -22,14 +22,18 @@
 //! stdout belongs to the protocol: log with `eprintln!`, never `println!`.
 
 mod cache;
-mod link;
 mod ctx;
+mod link;
+mod manifest;
 mod router;
 mod schedule;
+mod testkit;
 mod websocket;
 
 pub use cache::Cache;
 pub use ctx::Ctx;
+pub use manifest::{Cors, Manifest, ManifestRoute};
+pub use testkit::{ServiceCall, TestClient, TestRequest, TestResponse};
 pub use schedule::{Month, Schedule, Weekday};
 pub use websocket::WebSocket;
 
@@ -65,6 +69,10 @@ pub struct App {
     routes: Vec<Route>,
     inits: Vec<InitFn>,
     crons: Vec<CronJob>,
+    /// What the manifest reports (see `manifest.rs`).
+    decls: Vec<ManifestRoute>,
+    cors_default: Option<Cors>,
+    cors_paths: Vec<(String, Cors)>,
 }
 
 impl App {
@@ -79,6 +87,16 @@ impl App {
         F: Fn(&mut Ctx) + Send + Sync + 'static,
     {
         let method = method.to_ascii_uppercase();
+        self.add_route(&method, pattern, f);
+        self.declare(&method, manifest::engine_pattern(pattern));
+    }
+
+    /// Registers a route without reporting it in the manifest (a WebSocket path's internal routes).
+    pub(crate) fn add_route<F>(&mut self, method: &str, pattern: &str, f: F)
+    where
+        F: Fn(&mut Ctx) + Send + Sync + 'static,
+    {
+        let method = method.to_string();
         assert!(
             !self.routes.iter().any(|r| r.method == method && r.pattern == pattern),
             "graft: route {method} {pattern} registered twice"
@@ -158,6 +176,16 @@ impl App {
         let entered = SystemTime::now();
         let cache = Cache::new(Link::new());
 
+        if args.iter().any(|a| a == "--graft-manifest") {
+            return match out.write_all(format!("{}\n", self.manifest().to_json()).as_bytes()).and_then(|_| out.flush()) {
+                Ok(()) => 0,
+                Err(e) => {
+                    let _ = writeln!(err, "{e}");
+                    1
+                }
+            };
+        }
+
         if args.iter().any(|a| a == "--graft-init") {
             return match self.run_init(input, out, &cache) {
                 Ok(()) => 0,
@@ -231,10 +259,15 @@ impl App {
         result
     }
 
-    fn init_steps(&self, cache: &Cache) -> Result<(), String> {
+    pub(crate) fn run_inits(&self, cache: &Cache) -> Result<(), String> {
         for (i, step) in self.inits.iter().enumerate() {
             step(cache).map_err(|e| format!("graft: init step {} failed: {e}", i + 1))?;
         }
+        Ok(())
+    }
+
+    fn init_steps(&self, cache: &Cache) -> Result<(), String> {
+        self.run_inits(cache)?;
         let mut jobs: Vec<&CronJob> = self.crons.iter().collect();
         jobs.sort_by(|a, b| a.key.cmp(&b.key));
         let body: String = jobs.iter().map(|j| format!("{} {}\n", j.key, j.spec)).collect();
@@ -346,7 +379,7 @@ impl App {
         resp
     }
 
-    fn route(&self, req: Request, cache: &Cache) -> Response {
+    pub(crate) fn route(&self, req: Request, cache: &Cache) -> Response {
         let path = req.path().to_string();
         // A cron fire: graft-engine's own request, marked by the header. A bare
         // /__cron/ path from anywhere else is just an unknown path.

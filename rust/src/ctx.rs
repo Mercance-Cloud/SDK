@@ -41,6 +41,10 @@ impl Ctx {
     pub fn header(&self, name: &str) -> &str {
         self.req.header(name).unwrap_or("")
     }
+    /// The current time. Use it instead of `SystemTime::now()` in a handler so that a test can set and advance it.
+    pub fn now(&self) -> std::time::SystemTime {
+        self.cache.now()
+    }
     /// The caller's IP, as set by graft-engine (never taken from the client).
     pub fn client_ip(&self) -> &str {
         self.header("X-Graft-Client-IP")
@@ -60,7 +64,7 @@ impl Ctx {
             return Err(format!("graft: bad service name {name:?} (letters, digits, - and _)"));
         }
         let path = if path.starts_with('/') { path.to_string() } else { format!("/{path}") };
-        self.cache.link().call(&method.to_ascii_uppercase(), &format!("/service/{name}{path}"), body)
+        self.cache.call(&method.to_ascii_uppercase(), &format!("/service/{name}{path}"), body)
     }
 
     pub fn set_header(&mut self, name: &str, value: &str) {
@@ -127,7 +131,7 @@ impl Ctx {
     }
 
     fn ws_call(&self, method: &str, target: &str, body: &[u8]) -> Result<Vec<u8>, String> {
-        let (status, reply) = self.cache.link().call(method, target, body)?;
+        let (status, reply) = self.cache.call(method, target, body)?;
         if status / 100 != 2 {
             return Err(format!("graft: websocket call: status {status}: {}", String::from_utf8_lossy(&reply).trim()));
         }
