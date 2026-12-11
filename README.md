@@ -93,6 +93,20 @@ app.run()
 It is written in TypeScript that Node 22.18+ runs directly (`node app.ts`); `npm run build` makes the plain JavaScript and `.d.ts` files in `dist/`, which is what `import "graft"` loads, so it works from `node_modules` too. A config line is `process svc node ./service.mjs`. Test: `cd `node && npm install && npm test` (build, strict type check of the source and the tests, then the tests). Checked on Node 22 only.
 
 
+## Describing the app, and testing it
+
+Every SDK registers routes and CORS rules in code and can print them: `<program> --graft-manifest` prints one JSON line
+(`{"graft_manifest":1,"sdk":"go","routes":[...],"cors":{...}}`) and exits without serving. Patterns become what the
+engine can route (`/users/:id` is `/users/*`, `/files/*path` is `/files/*`), WebSocket paths are `WS <path>`. CORS is
+written in code (`app.Cors(...)`/`CorsPath` in Go, `app.cors`/`cors_path` in Rust and Python, `app.cors`/`corsPath` in
+Node); the engine enforces it before it starts the program.
+
+Each SDK has a test client that needs no engine: it calls your handlers in process, with an injected clock
+(`SetNow`/`Advance`; use `Now()` in handlers), an in-memory cache whose time to live follows that clock, init steps and
+cron jobs you can run by key, stubbed service calls, and `manifest()`. Go: `app.Test()`; Rust: `app.test()`; Python:
+`app.test()`; Node: `app.test()`. CORS decisions are not reimplemented in each SDK: `cors/` is a copy of the engine's
+rules (keep it in step by hand, like `http-parser/`), and the CLI judges your policy with it.
+
 ## WebSockets
 
 The connections live in graft-engine (an executable is short-lived, a socket is not). The executable decides who may
