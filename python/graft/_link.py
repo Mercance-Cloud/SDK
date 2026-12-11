@@ -6,6 +6,7 @@ Python here is single-threaded by design (no threads, no extra processes): a cal
 then reads the input itself until its reply arrives. Requests that arrive in the meantime are set aside,
 in order, and handled next."""
 import collections
+import datetime
 
 from . import _http
 
@@ -20,6 +21,9 @@ class Link:
         self._in = None  # the file it is read from
         self._next = 0
         self.backlog = collections.deque()  # requests read while a call waited for its reply
+
+    def now(self):
+        return datetime.datetime.now(datetime.timezone.utc)
 
     def attach(self, out, inp):
         self._out, self._in = out, inp

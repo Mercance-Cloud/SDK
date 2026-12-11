@@ -63,6 +63,11 @@ class Ctx:
         """The caller's address as graft-engine saw it; a client cannot choose it."""
         return self._req.header("X-Graft-Client-IP") or ""
 
+    def now(self):
+        """The current time (a timezone-aware UTC datetime). Use it instead of datetime.now() in a handler so that a
+        test can set and advance it."""
+        return self._link.now()
+
     def param(self, name):
         return self._params.get(name, "")
 

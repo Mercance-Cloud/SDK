@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import time
@@ -6,6 +7,8 @@ import traceback
 from . import _http
 from ._link import GraftError, Link
 from ._router import Router
+from ._manifest import Cors, engine_pattern
+from ._testkit import TestClient
 from .ctx import Cache, Ctx, Refused
 
 _IMPORTED_NS = time.time_ns()  # the moment the SDK was imported: the earliest the script can measure itself
@@ -36,6 +39,9 @@ class App:
         self._crons = {}
         self._link = Link()
         self._cache = Cache(self._link)
+        self._decls = []  # what the manifest reports: (method, engine path)
+        self._cors = None
+        self._cors_paths = []
 
     # -- routes ----------------------------------------------------------------------------
     def route(self, method, pattern, fn=None):
@@ -44,6 +50,7 @@ class App:
 
         def deco(f):
             self._router.add(method, pattern, f)
+            self._declare(method.upper(), engine_pattern(pattern))
             return f
 
         return deco(fn) if fn is not None else deco
@@ -94,9 +101,46 @@ class App:
                 on_close(c)
             c.status(204)
 
-        self.get(path, get)
-        self.post(path, post)
-        self.delete(path, delete)
+        self._router.add("GET", path, get)
+        self._router.add("POST", path, post)
+        self._router.add("DELETE", path, delete)
+        self._declare("WS", engine_pattern(path))
+
+    # -- the manifest: what the program says about itself --------------------------------------
+    def _declare(self, method, path):
+        if (method, path) not in self._decls:
+            self._decls.append((method, path))
+
+    def cors(self, rule):
+        """Sets the CORS rule for every path that has no rule of its own (a graft.Cors). Call it once."""
+        if self._cors is not None:
+            raise ValueError("graft: cors: the app's cors rule is set twice")
+        self._cors = rule
+
+    def cors_path(self, pattern, rule):
+        """Sets the CORS rule for the paths of one route pattern (translated the way routes are: "/public/*rest"
+        covers "/public/*"). A path has at most one rule."""
+        path = engine_pattern(pattern)
+        if any(p == path for p, _ in self._cors_paths):
+            raise ValueError(f"graft: cors_path: {path!r} already has a cors rule")
+        self._cors_paths.append((path, rule))
+
+    def manifest(self):
+        """What --graft-manifest prints: the routes in the form graft-engine can serve, and the CORS rules."""
+        m = {"graft_manifest": 1, "sdk": "python", "routes": [{"method": mth, "path": p} for mth, p in self._decls]}
+        if self._cors is not None or self._cors_paths:
+            cors = {}
+            if self._cors is not None:
+                cors["default"] = self._cors._fields()
+            if self._cors_paths:
+                cors["paths"] = [{"path": p, **r._fields()} for p, r in self._cors_paths]
+            m["cors"] = cors
+        return m
+
+    def test(self):
+        """A client to test this app without graft-engine: its cache becomes in-memory and its clock the test's.
+        Calling it again starts over."""
+        return TestClient(self)
 
     # -- deployment ------------------------------------------------------------------------
     def init(self, fn):
@@ -149,6 +193,10 @@ class App:
         return code
 
     def _run(self, argv, env, rfile, wfile, err, entered):
+        if "--graft-manifest" in argv:
+            wfile.write((json.dumps(self.manifest(), separators=(",", ":")) + "\n").encode())
+            wfile.flush()
+            return 0
         self._link.attach(wfile, rfile)
         if "--graft-init" in argv:
             try:
@@ -183,12 +231,15 @@ class App:
             return 1
         return 0
 
-    def _init_run(self):
+    def _run_inits(self):
         for i, step in enumerate(self._inits, 1):
             try:
                 step(self._cache)
             except Exception as e:  # noqa: BLE001
                 raise GraftError(f"graft: init step {i} failed: {e}") from e
+
+    def _init_run(self):
+        self._run_inits()
         body = "".join(f"{k} {self._crons[k][0]}\n" for k in sorted(self._crons)).encode()
         status, reply = self._link.call("PUT", "/cron", body)
         if status // 100 != 2:

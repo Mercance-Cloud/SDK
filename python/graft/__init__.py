@@ -24,11 +24,12 @@ stdout, in the same order. Handlers look like any web controller:
 stdout belongs to the protocol: log with print(..., file=sys.stderr) (a stray print() is redirected there).
 """
 from ._link import GraftError
+from ._manifest import Cors
 from .app import App
 from .ctx import Cache, Ctx, Refused
 from .schedule import Month, Schedule, Weekday, daily, every, hourly, monthly, weekdays, weekends, weekly, yearly
 
 __all__ = [
-    "App", "Ctx", "Cache", "GraftError", "Refused",
+    "App", "Ctx", "Cache", "Cors", "GraftError", "Refused",
     "Schedule", "Weekday", "Month", "every", "hourly", "daily", "weekly", "weekdays", "weekends", "monthly", "yearly",
 ]
