@@ -7,12 +7,12 @@ import (
 	"strings"
 )
 
-// WebSockets. graft-paas holds the connections: this executable only decides who may join,
-// handles what clients say, and pushes to them by calling graft-paas over its pipe. It runs
+// WebSockets. graft-engine holds the connections: this executable only decides who may join,
+// handles what clients say, and pushes to them by calling graft-engine over its pipe. It runs
 // only while there is something to do; the sockets do not.
 
 // WebSocket is what an executable does for the clients of one path. Register it with
-// App.WebSocket and add a `route WS <path> <process>` line to graft-paas's config.
+// App.WebSocket and add a `route WS <path> <process>` line to graft-engine's config.
 type WebSocket struct {
 	// Connect decides whether a client may join. Return the channels to put it in, or an
 	// error to refuse (the client is answered 403 with the error's text).
@@ -60,7 +60,7 @@ func (a *App) WebSocket(path string, ws WebSocket) {
 }
 
 // WSConn is the connection a request is about (0 when it is not a WebSocket event).
-// graft-paas sets it; a client cannot.
+// graft-engine sets it; a client cannot.
 func (h *Handler) WSConn() uint64 {
 	n, _ := strconv.ParseUint(h.req.Header.Get("X-Graft-WS-Conn"), 10, 64)
 	return n

@@ -39,7 +39,7 @@ def serve(app, raw):
 
 
 class FakeOS:
-    """Plays graft-paas on the other end of the executable's pipes: sends the requests, answers every
+    """Plays graft-engine on the other end of the executable's pipes: sends the requests, answers every
     call with status/reply, collects the answers, closes stdin after `want_answers` of them."""
 
     def __init__(self, status=204, reply=b""):
@@ -59,7 +59,7 @@ class FakeOS:
                     state["in"].close()
                     state["in"] = None
 
-        def graft_paas():
+        def graft_engine():
             f = os.fdopen(out_r, "rb")
             try:
                 while True:
@@ -82,7 +82,7 @@ class FakeOS:
             finally:
                 f.close()
 
-        t = threading.Thread(target=graft_paas, daemon=True)
+        t = threading.Thread(target=graft_engine, daemon=True)
         t.start()
         if requests:
             in_file.write(requests)
@@ -115,7 +115,7 @@ class HttpTests(unittest.TestCase):
         self.assertIsInstance(c, _http.Request)  # HEAD begins with H like HTTP/ does
         self.assertEqual(c.method, "HEAD")
 
-    def test_what_graft_paas_rejects_is_rejected(self):
+    def test_what_graft_engine_rejects_is_rejected(self):
         for bad in [
             b"GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
             b"GET / HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n",
@@ -163,7 +163,7 @@ def hello_app():
 
 
 class ServeTests(unittest.TestCase):
-    def test_the_request_id_graft_paas_sets_is_echoed_on_the_answer(self):
+    def test_the_request_id_graft_engine_sets_is_echoed_on_the_answer(self):
         app = graft.App()
         app.get("/x", lambda c: c.string(200, "x"))
         got, _ = serve(app, req("GET", "/x", headers=["X-Graft-Req: 41"]) + req("GET", "/x"))
@@ -247,7 +247,7 @@ class ServeTests(unittest.TestCase):
         got, _ = serve(app, req("GET", "/big") + req("GET", "/ok"))
         self.assertEqual([g.status for g in got], [500, 200])
 
-    def test_an_answer_of_ten_mib_goes_through_as_graft_paas_accepts(self):
+    def test_an_answer_of_ten_mib_goes_through_as_graft_engine_accepts(self):
         app = graft.App()
         ten = 10 * 1024 * 1024
 
@@ -309,7 +309,7 @@ class ServeTests(unittest.TestCase):
         self.assertTrue(got and got[0].status == 200, "not handled until the input ended: the SDK is not listening")
 
 
-# ---- calls to graft-paas: cache, cron, init, services, run() ------------------
+# ---- calls to graft-engine: cache, cron, init, services, run() ------------------
 
 
 class PipeTests(unittest.TestCase):
@@ -370,7 +370,7 @@ class PipeTests(unittest.TestCase):
         self.assertEqual(len(fake.answers), 40)
         self.assertTrue(all(a.status == 200 and a.body == b"v" for a in fake.answers))
 
-    def test_with_no_graft_paas_on_the_pipe_a_cache_call_errors_instead_of_hanging(self):
+    def test_with_no_graft_engine_on_the_pipe_a_cache_call_errors_instead_of_hanging(self):
         app = graft.App()
 
         @app.get("/r")
@@ -505,7 +505,7 @@ class PipeTests(unittest.TestCase):
         self.assertEqual([c[:2] for c in fake.calls], [("PUT", "/cache/seeded"), ("PUT", "/cron")])
         self.assertEqual(fake.calls[1][2], b"job * * * * *\n")
 
-    def test_a_schedule_written_in_words_is_sent_to_graft_paas_as_is(self):
+    def test_a_schedule_written_in_words_is_sent_to_graft_engine_as_is(self):
         app = graft.App()
         app.cron("nightly", "  every   day at 3am ", lambda c: c.status(200))
         fake = FakeOS(204)
@@ -539,7 +539,7 @@ class PipeTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("400", err)
 
-    def test_init_with_no_graft_paas_exits_1_instead_of_hanging(self):
+    def test_init_with_no_graft_engine_exits_1_instead_of_hanging(self):
         out = io.BytesIO()
         err = io.StringIO()
         code = graft.App().run(["--graft-init"], {}, io.BufferedReader(io.BytesIO(b"")), out, err)
@@ -549,7 +549,7 @@ class PipeTests(unittest.TestCase):
         app = graft.App()
         app.get("/hello", lambda c: c.string(200, "hi"))
         in_r, in_w = os.pipe()
-        os.write(in_w, req("GET", "/hello"))  # never closed: graft-paas keeps it open for replies
+        os.write(in_w, req("GET", "/hello"))  # never closed: graft-engine keeps it open for replies
         out = io.BytesIO()
         done = []
         t = threading.Thread(
@@ -560,7 +560,7 @@ class PipeTests(unittest.TestCase):
         t.join(2)
         self.assertEqual(done, [0], "the run kept waiting for the input to end")
 
-    def test_boot_and_handler_times_are_reported_for_graft_paas(self):
+    def test_boot_and_handler_times_are_reported_for_graft_engine(self):
         app = graft.App()
 
         @app.get("/nap")
@@ -568,7 +568,7 @@ class PipeTests(unittest.TestCase):
             time.sleep(0.025)
             c.string(200, "ok")
 
-        spawned = time.time_ns() - 80_000_000  # graft-paas asked for the process 80 ms ago
+        spawned = time.time_ns() - 80_000_000  # graft-engine asked for the process 80 ms ago
         out, err = io.BytesIO(), io.StringIO()
         code = app.run(["--graft-batch=1"], {"GRAFT_SPAWN_UNIX_NANOS": str(spawned)}, io.BufferedReader(io.BytesIO(req("GET", "/nap"))), out, err)
         self.assertEqual(code, 0)

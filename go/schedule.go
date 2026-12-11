@@ -16,7 +16,7 @@ import (
 //	app.CronAt(graft.Every(6*time.Hour), Refresh)                           // every 6 hours
 //
 // A Schedule that cannot exist (25 hours, April 31st) is refused when the job is declared,
-// before the service starts. graft-paas also refuses anything that would run more than once an hour.
+// before the service starts. graft-engine also refuses anything that would run more than once an hour.
 type Schedule struct {
 	expr string
 	err  error

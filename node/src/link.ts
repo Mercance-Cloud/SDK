@@ -1,8 +1,8 @@
-// The executable's only way to reach graft-paas is the pair of pipes it was started with: no network
+// The executable's only way to reach graft-engine is the pair of pipes it was started with: no network
 // address, no token. A call (cache, cron, service) leaves on stdout as an HTTP request carrying
-// X-Graft-Call; graft-paas answers on stdin with a response repeating the id.
+// X-Graft-Call; graft-engine answers on stdin with a response repeating the id.
 //
-// Requests are handled one at a time, in order (concurrency, when wanted, is graft-paas starting more
+// Requests are handled one at a time, in order (concurrency, when wanted, is graft-engine starting more
 // workers). A call writes its request and then reads the input itself until its reply arrives;
 // requests that arrive in the meantime are set aside, in order, and handled next.
 import { ByteReader, encodeRequest, readMessage } from "./http.ts";
@@ -39,21 +39,21 @@ export class Link {
     }
   }
 
-  /** One call to graft-paas and its reply. */
+  /** One call to graft-engine and its reply. */
   async call(method: string, target: string, body: Buffer = Buffer.alloc(0)): Promise<{ status: number; body: Buffer }> {
-    if (this.#in === null || this.#write === null) throw new GraftError("graft: not running under graft-paas (no pipe to call it on)");
+    if (this.#in === null || this.#write === null) throw new GraftError("graft: not running under graft-engine (no pipe to call it on)");
     const id = String(++this.#next);
     try {
-      await this.#write(encodeRequest(method, target, [["Host", "graft-paas"], ["X-Graft-Call", id]], body));
+      await this.#write(encodeRequest(method, target, [["Host", "graft-engine"], ["X-Graft-Call", id]], body));
       for (;;) {
         const m = await readMessage(this.#in);
-        if (m === null) throw new GraftError("graft: input closed before graft-paas replied");
+        if (m === null) throw new GraftError("graft: input closed before graft-engine replied");
         if (m.kind === "request") this.#backlog.push(m);
         else if (m.header("X-Graft-Call") === id) return { status: m.status, body: m.body };
       }
     } catch (e) {
       if (e instanceof GraftError) throw e;
-      throw new GraftError(`graft: the pipe to graft-paas failed: ${(e as Error).message}`);
+      throw new GraftError(`graft: the pipe to graft-engine failed: ${(e as Error).message}`);
     }
   }
 }

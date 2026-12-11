@@ -9,7 +9,7 @@
 //! ```
 //!
 //! A schedule that cannot exist (hour 24, April 31st) panics where it is written, before the
-//! service starts, like the other declaration mistakes. graft-paas also refuses anything that would
+//! service starts, like the other declaration mistakes. graft-engine also refuses anything that would
 //! run more than once an hour.
 
 use std::time::Duration;

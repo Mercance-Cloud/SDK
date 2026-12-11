@@ -41,7 +41,7 @@ impl Ctx {
     pub fn header(&self, name: &str) -> &str {
         self.req.header(name).unwrap_or("")
     }
-    /// The caller's IP, as set by graft-paas (never taken from the client).
+    /// The caller's IP, as set by graft-engine (never taken from the client).
     pub fn client_ip(&self) -> &str {
         self.header("X-Graft-Client-IP")
     }
@@ -52,8 +52,8 @@ impl Ctx {
         &self.cache
     }
 
-    /// Calls another executable over graft-paas's pipes (no network is involved) and returns its
-    /// status and body. It works only if graft-paas's config puts both executables in a common
+    /// Calls another executable over graft-engine's pipes (no network is involved) and returns its
+    /// status and body. It works only if graft-engine's config puts both executables in a common
     /// `network` group; otherwise the status is 403. `path` may carry a query string.
     pub fn service(&self, name: &str, method: &str, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
         if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -105,10 +105,10 @@ fn encode_component(s: &str) -> String {
     out
 }
 
-/// WebSockets. graft-paas holds the connections; an executable decides who may join, handles what
+/// WebSockets. graft-engine holds the connections; an executable decides who may join, handles what
 /// clients say, and pushes to them with these calls (over its pipe, like the cache).
 impl Ctx {
-    /// The connection a request is about (0 when it is not a WebSocket event). Set by graft-paas.
+    /// The connection a request is about (0 when it is not a WebSocket event). Set by graft-engine.
     pub fn ws_conn(&self) -> u64 {
         self.req.header("X-Graft-WS-Conn").and_then(|v| v.trim().parse().ok()).unwrap_or(0)
     }

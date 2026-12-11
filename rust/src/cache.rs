@@ -2,8 +2,8 @@ use crate::link::Link;
 use crate::router::percent_encode;
 use std::time::Duration;
 
-/// The cache of this process, held by graft-paas (100 MB by default, namespaced per
-/// process). Reachable only while graft-paas has this run going: calls travel over the
+/// The cache of this process, held by graft-engine (100 MB by default, namespaced per
+/// process). Reachable only while graft-engine has this run going: calls travel over the
 /// process's own stdin/stdout, never a network.
 #[derive(Clone)]
 pub struct Cache {
@@ -15,7 +15,7 @@ impl Cache {
         Cache { link }
     }
 
-    /// A cache that is not connected to graft-paas: every call returns an error.
+    /// A cache that is not connected to graft-engine: every call returns an error.
     pub fn unconfigured() -> Cache {
         Cache { link: Link::new() }
     }

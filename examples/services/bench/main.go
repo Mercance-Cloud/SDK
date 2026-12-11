@@ -1,7 +1,7 @@
-// bench is a graft-paas service full of deliberately heavy functions, to see what
+// bench is a graft-engine service full of deliberately heavy functions, to see what
 // latency to expect from a short-lived Go executable. Its Rust twin
 // (examples/rust-services/bench) implements the same routes with the same
-// algorithms, so the two can be compared through graft-paas.
+// algorithms, so the two can be compared through graft-engine.
 //
 //	GET /go/ping
 //	GET /go/via-rs   (calls the Rust service over the pipes)
@@ -22,14 +22,14 @@ import (
 )
 
 // startedAt is the first thing the process does: with the SDK's boot_us and
-// graft-paas's Server-Timing it places "process began" on the timeline.
+// graft-engine's Server-Timing it places "process began" on the timeline.
 var startedAt = time.Now()
 
 func main() {
 	app := graft.New()
 
 	app.GET("/go/ping", func(h *graft.Handler) { h.String(200, "pong") })
-	// Calls the Rust service over graft-paas's pipes (they share the `bench` network group).
+	// Calls the Rust service over graft-engine's pipes (they share the `bench` network group).
 	app.GET("/go/via-rs", func(h *graft.Handler) {
 		status, body, err := h.Service("bench-rs", "GET", "/rs/ping", nil)
 		if err != nil {
@@ -44,7 +44,7 @@ func main() {
 	app.GET("/go/work/mix", timed("mix", "n", 0, 2_000_000_000, mix))
 	app.GET("/go/work/alloc", timed("alloc", "mb", 0, 512, alloc))
 
-	// Runs once, when graft-paas deploys this executable (--graft-init).
+	// Runs once, when graft-engine deploys this executable (--graft-init).
 	app.Init(func(c *graft.Cache) error {
 		return c.Put("bench-initialised-at", []byte(time.Now().UTC().Format(time.RFC3339Nano)), 0)
 	})

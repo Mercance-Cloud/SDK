@@ -20,7 +20,7 @@ export class HttpError extends Error {
 
 type Reply = { status: number; body: Buffer };
 
-/** This process's slice of graft-paas's cache. Keys belong to this process only: graft-paas adds the process ID in front. */
+/** This process's slice of graft-engine's cache. Keys belong to this process only: graft-engine adds the process ID in front. */
 export class Cache {
   #link: Link;
   constructor(link: Link) {
@@ -86,7 +86,7 @@ export class Ctx {
     }
   }
 
-  /** The caller's address as graft-paas saw it; a client cannot choose it. Empty when graft-paas did not say. */
+  /** The caller's address as graft-engine saw it; a client cannot choose it. Empty when graft-engine did not say. */
   get clientIp(): string {
     return this.#req.header("X-Graft-Client-IP") ?? "";
   }
@@ -116,14 +116,14 @@ export class Ctx {
     this.setHeader("Content-Type", contentType);
   }
 
-  /** Calls another executable over graft-paas's pipes. It works only if graft-paas's config puts both in a common `network` group; otherwise the status is 403. */
+  /** Calls another executable over graft-engine's pipes. It works only if graft-engine's config puts both in a common `network` group; otherwise the status is 403. */
   service(name: string, method: string, path: string, body?: string | Buffer): Promise<Reply> {
     return this.#app.service(name, method, path, body);
   }
 
-  // -- WebSockets: graft-paas holds the connections; these decide and push ------------------------
+  // -- WebSockets: graft-engine holds the connections; these decide and push ------------------------
 
-  /** The connection a request is about (0 when it is not a WebSocket event). Set by graft-paas. */
+  /** The connection a request is about (0 when it is not a WebSocket event). Set by graft-engine. */
   get wsConn(): number {
     const n = Number(this.#req.header("X-Graft-WS-Conn") ?? 0);
     return Number.isInteger(n) && n > 0 ? n : 0;
@@ -219,14 +219,14 @@ export class App {
     this.route("PATCH", pattern, fn);
   }
 
-  /** A setup step: runs once, when graft-paas deploys the executable (the run started with --graft-init), in declaration order; never while serving. */
+  /** A setup step: runs once, when graft-engine deploys the executable (the run started with --graft-init), in declaration order; never while serving. */
   init(fn: Init): void {
     this.#inits.push(fn);
   }
 
   /**
    * Declares a cron job. `spec` is a typed Schedule (`daily(at(3))`), 5 cron fields (`"0 3 * * *"`) or words
-   * (`"daily at 3am"`), always UTC. graft-paas reads it (it refuses a job it cannot read or that would run more than hourly)
+   * (`"daily at 3am"`), always UTC. graft-engine reads it (it refuses a job it cannot read or that would run more than hourly)
    * and runs it by calling `POST /__cron/<key>`, which is the only way the job can be started.
    */
   cron(key: string, spec: Schedule | string, fn: Handler): void {
@@ -238,7 +238,7 @@ export class App {
   }
 
   /**
-   * Serves the WebSocket clients of `path` (add `route WS <path> <process>` to graft-paas's config). `onConnect(c)` decides whether
+   * Serves the WebSocket clients of `path` (add `route WS <path> <process>` to graft-engine's config). `onConnect(c)` decides whether
    * a client may join: return the channels to put it in, or throw `Refused(text)` to turn it away (403). `onMessage(c)` handles a
    * message (`c.body`, `c.wsConn`): answer with `c.string(200, reply)` to reply to that client, or answer nothing. A status of 300
    * or more ends the connection. `onClose(c)` is told a client has gone.
@@ -270,7 +270,7 @@ export class App {
     });
   }
 
-  /** A call to graft-paas over the pipe (cache, cron, websocket, service). */
+  /** A call to graft-engine over the pipe (cache, cron, websocket, service). */
   call(method: string, target: string, body: Buffer = Buffer.alloc(0)): Promise<Reply> {
     return this.#link.call(method, target, body);
   }
@@ -318,7 +318,7 @@ export class App {
       const { status, headers, body } = await this.#handle(req);
       const extra: Headers = [...headers, ["X-Graft-Handler-Us", String((process.hrtime.bigint() - started) / 1000n)]];
       const rid = req.header("X-Graft-Req");
-      if (rid !== null) extra.push(["X-Graft-Req", rid]); // graft-paas matches answers to requests by this id
+      if (rid !== null) extra.push(["X-Graft-Req", rid]); // graft-engine matches answers to requests by this id
       if (boot !== undefined) extra.push(["X-Graft-Boot-Us", String(boot)]);
       try {
         await write(this.#render(status, extra, body));
@@ -333,7 +333,7 @@ export class App {
 
   async #handle(req: Request): Promise<{ status: number; headers: Headers; body: Buffer }> {
     const text = (status: number, msg: string) => ({ status, headers: [["Content-Type", "text/plain; charset=utf-8"]] as Headers, body: Buffer.from(msg) });
-    // A cron fire is graft-paas's own request, marked by a header it adds (and strips from outsiders).
+    // A cron fire is graft-engine's own request, marked by a header it adds (and strips from outsiders).
     const claimed = req.header("X-Graft-Cron");
     if (req.path.startsWith("/__cron/") && claimed !== null) {
       const key = req.path.slice("/__cron/".length);
@@ -362,7 +362,7 @@ export class App {
     return ctx.result();
   }
 
-  /** The bytes of one answer. graft-paas's parser stops at a response bigger than its limits, which would fail every answer after it, so those become a 500 here. */
+  /** The bytes of one answer. graft-engine's parser stops at a response bigger than its limits, which would fail every answer after it, so those become a 500 here. */
   #render(status: number, headers: Headers, body: Buffer): Buffer {
     const text500 = (msg: string) => encodeResponse(500, [["Content-Type", "text/plain; charset=utf-8"]], Buffer.from(msg));
     let data: Buffer;

@@ -5,7 +5,7 @@
 //   app.cron("refresh", every(6), refresh);                            // every 6 hours
 //
 // A time of day comes from `at(hour, minute)`, days are `Weekday` and `Month` values. A schedule that
-// cannot exist throws where it is written, before the service starts. graft-paas also refuses anything
+// cannot exist throws where it is written, before the service starts. graft-engine also refuses anything
 // that would run more than once an hour.
 
 export const Weekday = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 } as const;

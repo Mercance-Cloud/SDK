@@ -1,4 +1,4 @@
-"""The HTTP/1.1 subset graft-paas speaks over the pipes, as strict as graft-paas's own parser
+"""The HTTP/1.1 subset graft-engine speaks over the pipes, as strict as graft-engine's own parser
 (and Go's net/http) so a message one side accepts the other does too."""
 import http
 from urllib.parse import unquote

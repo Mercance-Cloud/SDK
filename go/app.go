@@ -1,5 +1,5 @@
 // Package graft lets a short-lived executable serve the batch of HTTP requests
-// graft-paas hands it: requests arrive pipelined on stdin, handlers are written
+// graft-engine hands it: requests arrive pipelined on stdin, handlers are written
 // like any web controller, and responses leave on stdout in the same order.
 package graft
 
@@ -30,8 +30,8 @@ type App struct {
 	cronJobs  []*cronJob
 	cronByKey map[string]*cronJob
 	inits     []func(cache *Cache) error
-	// bootMicros is how long it took from graft-paas asking for this process to the
-	// start of Run (-1 when graft-paas did not say when it asked).
+	// bootMicros is how long it took from graft-engine asking for this process to the
+	// start of Run (-1 when graft-engine did not say when it asked).
 	bootMicros int64
 }
 
@@ -77,7 +77,7 @@ func (a *App) Serve(in io.Reader, out io.Writer) error {
 	w := &wire{w: out}
 	a.link.attach(w)
 	slots := make(chan *slot, 1024)
-	// Requests graft-paas tagged with an id are answered the moment they are ready (it matches
+	// Requests graft-engine tagged with an id are answered the moment they are ready (it matches
 	// answers by id); untagged ones keep to request order.
 	var tagged sync.WaitGroup
 	var sendErr error
@@ -176,7 +176,7 @@ func (a *App) Serve(in io.Reader, out io.Writer) error {
 	return readErr
 }
 
-// handle runs one request and attaches the timings graft-paas turns into Server-Timing.
+// handle runs one request and attaches the timings graft-engine turns into Server-Timing.
 func (a *App) handle(req *http.Request, body []byte) *result {
 	started := time.Now()
 	r := a.dispatch(req, body)
@@ -197,7 +197,7 @@ func (a *App) dispatch(req *http.Request, body []byte) (res *result) {
 			res = textResult(500, "internal error")
 		}
 	}()
-	// A cron fire is recognised by the header graft-paas adds (it strips the header
+	// A cron fire is recognised by the header graft-engine adds (it strips the header
 	// from outside requests); the path alone is never enough.
 	if key := req.Header.Get("X-Graft-Cron"); key != "" {
 		job := a.cronByKey[key]
@@ -220,7 +220,7 @@ func (a *App) dispatch(req *http.Request, body []byte) (res *result) {
 	return h.result()
 }
 
-// What graft-paas's parser will accept from an executable (see http-parser's
+// What graft-engine's parser will accept from an executable (see http-parser's
 // MAX_BODY_BYTES and MAX_HEADER_BYTES). A bigger response would make it stop
 // reading, failing every answer after it, so it is replaced by a 500 here.
 const (

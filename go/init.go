@@ -6,7 +6,7 @@ import (
 	"io"
 )
 
-// Init declares a setup step: it runs once when graft-paas deploys the executable
+// Init declares a setup step: it runs once when graft-engine deploys the executable
 // (the run started with --graft-init), in declaration order, before the cron jobs
 // are registered. It never runs while serving requests. A step that returns an
 // error stops the init run: later steps and the cron registration are skipped and
@@ -16,7 +16,7 @@ func (a *App) Init(fn func(cache *Cache) error) {
 }
 
 // runInit performs the init run: every Init step, then the cron registration. It talks to
-// graft-paas over the same pipes as a serving run: calls on out, replies on in.
+// graft-engine over the same pipes as a serving run: calls on out, replies on in.
 func (a *App) runInit(in io.Reader, out io.Writer) error {
 	a.link.attach(&wire{w: out})
 	go a.link.readReplies(bufio.NewReader(in))

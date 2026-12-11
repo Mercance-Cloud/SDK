@@ -40,7 +40,7 @@ func TestAServiceNameThatIsNotAProcessIDIsRefusedBeforeAnythingIsSent(t *testing
 	}
 }
 
-func TestAServiceCallOutsideGraftPaasErrors(t *testing.T) {
+func TestAServiceCallOutsideGraftEngineErrors(t *testing.T) {
 	if _, _, err := (&Handler{Cache: newCache(newLink())}).Service("notes", "GET", "/", nil); err == nil {
 		t.Fatal("want an error")
 	}
@@ -62,6 +62,6 @@ func TestTheAppCanCallAServiceOutsideAnyRequest(t *testing.T) {
 		t.Fatalf("a bad name must be refused: %v", err)
 	}
 	if _, _, err := New().Service("renderer", "GET", "/", nil); err == nil {
-		t.Fatal("outside graft-paas it must say so")
+		t.Fatal("outside graft-engine it must say so")
 	}
 }

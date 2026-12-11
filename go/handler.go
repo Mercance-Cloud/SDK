@@ -15,7 +15,7 @@ type HandlerFunc func(h *Handler)
 // standard *http.Request, so a controller cannot tell that the request arrived
 // as part of a batch on stdin.
 type Handler struct {
-	// Cache is this process's slice of graft-paas's cache.
+	// Cache is this process's slice of graft-engine's cache.
 	Cache *Cache
 
 	req     *http.Request
@@ -54,7 +54,7 @@ func (h *Handler) SetHeader(key, value string) { h.header.Set(key, value) }
 // Set-Cookie, or Vary).
 func (h *Handler) AddHeader(key, value string) { h.header.Add(key, value) }
 
-// ClientIP is the caller's address as graft-paas saw it. graft-paas overwrites the
+// ClientIP is the caller's address as graft-engine saw it. graft-engine overwrites the
 // header it comes from, so a client cannot choose it.
 func (h *Handler) ClientIP() string { return h.req.Header.Get("X-Graft-Client-IP") }
 
@@ -105,8 +105,8 @@ func (h *Handler) result() *result {
 	return &result{status: status, header: h.header, body: h.out}
 }
 
-// Service calls another executable over graft-paas's pipes (no network is involved) and
-// returns its status and body. It works only if graft-paas's config puts both executables in
+// Service calls another executable over graft-engine's pipes (no network is involved) and
+// returns its status and body. It works only if graft-engine's config puts both executables in
 // a common `network` group; otherwise the status is 403. path may carry a query string.
 // Ordinary headers are not forwarded: put what the callee needs in the body or the path.
 func (h *Handler) Service(name, method, path string, body []byte) (int, []byte, error) {

@@ -22,7 +22,7 @@ test("addHeader keeps every value, so one answer can carry several cookies; setH
   assert.deepEqual(cookies(1), ["only=1"]);
 });
 
-test("the caller's address is the one graft-paas saw, and empty when it did not say", async () => {
+test("the caller's address is the one graft-engine saw, and empty when it did not say", async () => {
   const app = quiet();
   app.get("/ip", (c) => c.string(200, `[${c.clientIp}]`));
   const { answers } = await play(app, raw("GET", "/ip", "", "X-Graft-Client-IP: 9.9.9.9\r\n") + raw("GET", "/ip"));
@@ -51,7 +51,7 @@ test("a bad cron key, an empty schedule or a key twice is a bug that stops the p
   assert.throws(() => app.cron("k", "daily", () => {}), /twice/);
 });
 
-test("graft-paas's cron call runs the job, async or not; nothing else can trigger it", async () => {
+test("graft-engine's cron call runs the job, async or not; nothing else can trigger it", async () => {
   const ran: string[] = [];
   const app = quiet();
   app.cron("tick", "hourly", () => void ran.push("tick"));
@@ -114,7 +114,7 @@ test("websocket(): a close is told to onClose and answered 204; without a handle
   assert.deepEqual(closed, [3]);
 });
 
-test("publishing and the per-connection calls leave over the pipe as graft-paas expects, and a refusal is an error", async () => {
+test("publishing and the per-connection calls leave over the pipe as graft-engine expects, and a refusal is an error", async () => {
   const app = quiet();
   app.get("/go", async (c) => {
     const n = await c.publish("room/1", "hello");
@@ -147,7 +147,7 @@ test("publishing and the per-connection calls leave over the pipe as graft-paas 
   assert.equal(calls[0].body.toString(), "hello");
 });
 
-test("a refused websocket call is a GraftError carrying graft-paas's reason", async () => {
+test("a refused websocket call is a GraftError carrying graft-engine's reason", async () => {
   const app = quiet();
   app.get("/go", async (c) => {
     try {

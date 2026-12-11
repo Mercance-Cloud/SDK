@@ -2,7 +2,7 @@
 name = "graft"
 version = "0.1.0"
 edition = "2021"
-description = "Write a graft-paas executable in Rust: routes, cache, cron and init, over a batch of HTTP requests on stdin."
+description = "Write a graft-engine executable in Rust: routes, cache, cron and init, over a batch of HTTP requests on stdin."
 
 [dependencies]
 http-parser = { path = "../http-parser" }

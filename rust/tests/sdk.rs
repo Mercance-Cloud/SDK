@@ -246,7 +246,7 @@ struct Seen {
     body: String,
 }
 
-/// Writes into a channel, so the fake graft-paas can read what the executable puts on stdout.
+/// Writes into a channel, so the fake graft-engine can read what the executable puts on stdout.
 struct ChanWriter(std::sync::mpsc::Sender<Vec<u8>>);
 impl Write for ChanWriter {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -265,10 +265,10 @@ struct Outcome {
     calls: Vec<Seen>,
 }
 
-/// Plays graft-paas on the other side of the executable's pipes: sends the requests, answers
+/// Plays graft-engine on the other side of the executable's pipes: sends the requests, answers
 /// every call the executable makes with `status`/`reply`, collects the answers, and closes
 /// stdin after `close_after` answers (never, when 0, as in an init run).
-fn under_graft_paas(app: &App, args: &[&str], requests: Vec<u8>, status: u16, reply: &'static str, close_after: usize) -> Outcome {
+fn under_graft_engine(app: &App, args: &[&str], requests: Vec<u8>, status: u16, reply: &'static str, close_after: usize) -> Outcome {
     let (in_tx, in_rx) = std::sync::mpsc::channel::<Vec<u8>>();
     let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
     let fake = std::thread::spawn(move || {
@@ -333,12 +333,12 @@ fn init_steps_run_only_in_init_mode_and_before_cron_registration() {
     app.cron("job", "* * * * *", |c: &mut Ctx| c.status(200));
 
     for _ in 0..3 {
-        let o = under_graft_paas(&app, &["--graft-batch=1"], req("GET", "/hello", ""), 204, "", 1);
+        let o = under_graft_engine(&app, &["--graft-batch=1"], req("GET", "/hello", ""), 204, "", 1);
         assert!(o.code == 0 && o.answers[0].status == 200, "{}", o.err);
     }
     assert_eq!(*runs.lock().unwrap(), 0, "init must never run while serving");
 
-    let o = under_graft_paas(&app, &["--graft-init"], Vec::new(), 204, "", 0);
+    let o = under_graft_engine(&app, &["--graft-init"], Vec::new(), 204, "", 0);
     assert_eq!(o.code, 0, "{}", o.err);
     assert!(o.answers.is_empty(), "init mode writes no answers");
     assert_eq!(*runs.lock().unwrap(), 1);
@@ -357,14 +357,14 @@ fn a_failing_init_step_stops_everything_and_exits_1() {
         Ok(())
     });
     app.cron("job", "* * * * *", |c: &mut Ctx| c.status(200));
-    let o = under_graft_paas(&app, &["--graft-init"], Vec::new(), 204, "", 0);
+    let o = under_graft_engine(&app, &["--graft-init"], Vec::new(), 204, "", 0);
     assert_eq!(o.code, 1);
     assert!(o.err.contains("migration broke"), "{}", o.err);
     assert!(!*second.lock().unwrap() && o.calls.is_empty());
 }
 
 #[test]
-fn init_with_no_graft_paas_on_the_pipe_exits_1_instead_of_hanging() {
+fn init_with_no_graft_engine_on_the_pipe_exits_1_instead_of_hanging() {
     let (code, _, err) = run(&App::new(), &["--graft-init"], &env(&[]), Vec::new());
     assert_eq!(code, 1);
     assert!(err.contains("graft"), "{err}");
@@ -374,20 +374,20 @@ fn init_with_no_graft_paas_on_the_pipe_exits_1_instead_of_hanging() {
 fn a_rejected_cron_registration_exits_1() {
     let mut app = App::new();
     app.cron("job", "* * * * *", |c: &mut Ctx| c.status(200));
-    let o = under_graft_paas(&app, &["--graft-init"], Vec::new(), 400, "nope", 0);
+    let o = under_graft_engine(&app, &["--graft-init"], Vec::new(), 400, "nope", 0);
     assert_eq!(o.code, 1);
     assert!(o.err.contains("400"), "{}", o.err);
 }
 
 #[test]
-fn handlers_reach_the_cache_through_graft_paas_on_the_pipe() {
+fn handlers_reach_the_cache_through_graft_engine_on_the_pipe() {
     let mut app = App::new();
     app.get("/read/:key", |c: &mut Ctx| match c.cache().get(c.param("key")) {
         Ok(Some(v)) => c.string(200, &String::from_utf8_lossy(&v)),
         Ok(None) => c.status(404),
         Err(e) => c.string(500, &e),
     });
-    let o = under_graft_paas(&app, &["--graft-batch=1"], req("GET", "/read/a%20b", ""), 200, "stored-value", 1);
+    let o = under_graft_engine(&app, &["--graft-batch=1"], req("GET", "/read/a%20b", ""), 200, "stored-value", 1);
     assert_eq!(o.code, 0, "{}", o.err);
     assert_eq!(body(&o.answers[0]), "stored-value");
     assert_eq!((o.calls[0].method.as_str(), o.calls[0].uri.as_str()), ("GET", "/cache/a%20b"));
@@ -401,7 +401,7 @@ fn a_whole_batch_of_cache_users_gets_each_its_own_reply() {
         _ => c.status(500),
     });
     let reqs: Vec<Vec<u8>> = (0..40).map(|i| req("GET", &format!("/read/k{i}"), "")).collect();
-    let o = under_graft_paas(&app, &["--graft-batch=40"], batch(&reqs), 200, "v", 40);
+    let o = under_graft_engine(&app, &["--graft-batch=40"], batch(&reqs), 200, "v", 40);
     assert_eq!(o.code, 0, "{}", o.err);
     assert_eq!(o.answers.len(), 40);
     assert!(o.answers.iter().all(|a| a.status == 200));
@@ -409,7 +409,7 @@ fn a_whole_batch_of_cache_users_gets_each_its_own_reply() {
 }
 
 #[test]
-fn cache_with_no_graft_paas_on_the_pipe_reports_it_instead_of_hanging() {
+fn cache_with_no_graft_engine_on_the_pipe_reports_it_instead_of_hanging() {
     let mut app = App::new();
     app.get("/read", |c: &mut Ctx| match c.cache().get("k") {
         Err(e) => c.string(500, &e),
@@ -421,13 +421,13 @@ fn cache_with_no_graft_paas_on_the_pipe_reports_it_instead_of_hanging() {
 }
 
 #[test]
-fn boot_time_is_measured_from_the_spawn_timestamp_graft_paas_hands_over() {
+fn boot_time_is_measured_from_the_spawn_timestamp_graft_engine_hands_over() {
     let mut app = App::new();
     app.get("/nap", |c: &mut Ctx| {
         std::thread::sleep(Duration::from_millis(25));
         c.string(200, "ok")
     });
-    // graft-paas says it asked for the process 80 ms ago.
+    // graft-engine says it asked for the process 80 ms ago.
     let spawned = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() - 80_000_000;
     let e = env(&[("GRAFT_SPAWN_UNIX_NANOS", spawned.to_string())]);
     let (code, out, err) = run(&app, &["--graft-batch=1"], &e, req("GET", "/nap", ""));
@@ -496,7 +496,7 @@ fn a_handler_calls_another_service_over_the_pipe() {
             Err(e) => c.string(500, &e),
         }
     });
-    let o = under_graft_paas(&app, &["--graft-batch=1"], req("POST", "/relay", "hello"), 201, "made", 1);
+    let o = under_graft_engine(&app, &["--graft-batch=1"], req("POST", "/relay", "hello"), 201, "made", 1);
     assert_eq!(o.code, 0, "{}", o.err);
     assert_eq!((o.answers[0].status, body(&o.answers[0])), (201, "made".to_string()));
     assert_eq!((o.calls[0].method.as_str(), o.calls[0].uri.as_str(), o.calls[0].body.as_str()), ("POST", "/service/notes/items?x=1", "hello"));
@@ -509,7 +509,7 @@ fn a_service_name_that_is_not_a_process_id_is_refused_before_anything_is_sent() 
         Err(e) => c.string(400, &e),
         Ok(_) => c.status(200),
     });
-    let o = under_graft_paas(&app, &["--graft-batch=1"], req("GET", "/bad", ""), 200, "", 1);
+    let o = under_graft_engine(&app, &["--graft-batch=1"], req("GET", "/bad", ""), 200, "", 1);
     assert_eq!(o.answers[0].status, 400);
     assert!(o.calls.is_empty());
 }
@@ -522,7 +522,7 @@ fn tagged(target: &str, id: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_request_graft_paas_tagged_is_answered_as_soon_as_it_is_ready_and_carries_its_id() {
+fn a_request_graft_engine_tagged_is_answered_as_soon_as_it_is_ready_and_carries_its_id() {
     let mut app = App::new();
     app.get("/slow", |c: &mut Ctx| {
         std::thread::sleep(Duration::from_millis(250));
@@ -531,7 +531,7 @@ fn a_request_graft_paas_tagged_is_answered_as_soon_as_it_is_ready_and_carries_it
     app.get("/fast", |c: &mut Ctx| c.string(200, "fast"));
     let got = serve(&app, batch(&[tagged("/slow", "7"), tagged("/fast", "8")]));
     let ids: Vec<&str> = got.iter().map(|r| r.header("X-Graft-Req").unwrap()).collect();
-    assert_eq!(ids, ["8", "7"], "graft-paas matches answers by id, so the fast one does not wait");
+    assert_eq!(ids, ["8", "7"], "graft-engine matches answers by id, so the fast one does not wait");
     assert_eq!(body(&got[0]), "fast");
     assert_eq!(body(&got[1]), "slow");
 }
@@ -556,7 +556,7 @@ fn untagged_requests_are_still_answered_in_order() {
 fn ws_call(status: u16, reply: &'static str, f: impl Fn(&mut Ctx) + Send + Sync + 'static) -> Outcome {
     let mut app = App::new();
     app.get("/go", f);
-    under_graft_paas(&app, &["--graft-batch=1"], req("GET", "/go", ""), status, reply, 1)
+    under_graft_engine(&app, &["--graft-batch=1"], req("GET", "/go", ""), status, reply, 1)
 }
 
 fn first_call(o: &Outcome) -> (String, String, String) {
@@ -606,7 +606,7 @@ fn connection_calls_use_the_connection_id() {
 }
 
 #[test]
-fn an_error_status_from_graft_paas_is_an_error_and_an_empty_channel_is_refused_unsent() {
+fn an_error_status_from_graft_engine_is_an_error_and_an_empty_channel_is_refused_unsent() {
     let o = ws_call(404, "no such connection", |c: &mut Ctx| {
         let e = c.ws_send(9, b"x").unwrap_err();
         let empty = c.publish("", b"x").is_err();
@@ -673,10 +673,10 @@ fn the_websocket_helper_routes_the_three_events() {
 }
 
 #[test]
-fn a_schedule_written_in_words_is_sent_to_graft_paas_as_is() {
+fn a_schedule_written_in_words_is_sent_to_graft_engine_as_is() {
     let mut app = App::new();
     app.cron("nightly", "  every   day at 3am ", |c: &mut Ctx| c.status(200));
-    let o = under_graft_paas(&app, &["--graft-init"], Vec::new(), 204, "", 0);
+    let o = under_graft_engine(&app, &["--graft-init"], Vec::new(), 204, "", 0);
     assert_eq!(o.code, 0, "{}", o.err);
     assert_eq!(o.calls[0].body.as_str(), "nightly every day at 3am\n");
 }
@@ -733,7 +733,7 @@ mod typed_schedules {
         let mut app = App::new();
         app.cron("nightly", Schedule::daily(3, 0), |c: &mut Ctx| c.status(200));
         app.cron("raw", "0 4 * * *", |c: &mut Ctx| c.status(200));
-        let o = under_graft_paas(&app, &["--graft-init"], Vec::new(), 204, "", 0);
+        let o = under_graft_engine(&app, &["--graft-init"], Vec::new(), 204, "", 0);
         assert_eq!(o.code, 0, "{}", o.err);
         assert_eq!(o.calls[0].body.as_str(), "nightly 0 3 * * *\nraw 0 4 * * *\n");
     }

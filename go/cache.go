@@ -7,14 +7,14 @@ import (
 	"time"
 )
 
-// transport carries a call to graft-paas and returns its status and body. In production it is
+// transport carries a call to graft-engine and returns its status and body. In production it is
 // the link over stdin/stdout; tests substitute their own.
 type transport interface {
 	call(method, target string, body []byte) (int, []byte, error)
 }
 
-// Cache is the executable's view of graft-paas's in-memory cache. Keys belong to
-// this process only: graft-paas adds the process ID in front, so authors never
+// Cache is the executable's view of graft-engine's in-memory cache. Keys belong to
+// this process only: graft-engine adds the process ID in front, so authors never
 // see it and cannot reach another process's keys.
 type Cache struct {
 	t transport

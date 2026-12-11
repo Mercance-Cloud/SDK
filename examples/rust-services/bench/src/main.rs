@@ -1,5 +1,5 @@
 //! bench-rs: the Rust twin of examples/services/bench (Go). Same routes, same
-//! algorithms, so the two can be compared through graft-paas.
+//! algorithms, so the two can be compared through graft-engine.
 //!
 //!   GET /rs/ping
 //!   GET /rs/via-go   (calls the Go service over the pipes)
@@ -22,7 +22,7 @@ fn main() {
     let mut app = App::new();
 
     app.get("/rs/ping", |c: &mut Ctx| c.string(200, "pong"));
-    // A chat room over WebSockets (config: `route WS /rs/chat bench-rs`): graft-paas holds the sockets.
+    // A chat room over WebSockets (config: `route WS /rs/chat bench-rs`): graft-engine holds the sockets.
     app.websocket(
         "/rs/chat",
         graft::WebSocket::new()
@@ -34,7 +34,7 @@ fn main() {
                 }
             }),
     );
-    // Calls the Go service over graft-paas's pipes (they share the `bench` network group).
+    // Calls the Go service over graft-engine's pipes (they share the `bench` network group).
     app.get("/rs/via-go", |c: &mut Ctx| match c.service("bench-go", "GET", "/go/ping", b"") {
         Ok((status, body)) => c.string(status, &format!("rust -> go: {}", String::from_utf8_lossy(&body))),
         Err(e) => c.string(502, &e),
@@ -48,7 +48,7 @@ fn main() {
     app.get("/rs/work/mix", timed("mix", "n", 0, 2_000_000_000, mix));
     app.get("/rs/work/alloc", timed("alloc", "mb", 0, 512, alloc));
 
-    // Runs once, when graft-paas deploys this executable (--graft-init).
+    // Runs once, when graft-engine deploys this executable (--graft-init).
     app.init(|cache| cache.put("bench-initialised-at", unix_nanos().to_string().as_bytes(), None));
     app.get("/rs/initialised", |c: &mut Ctx| match c.cache().get("bench-initialised-at") {
         Err(e) => c.string(500, &e),

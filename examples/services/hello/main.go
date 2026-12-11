@@ -1,4 +1,4 @@
-// hello is a graft-paas service: it starts, answers one batch of requests, and exits.
+// hello is a graft-engine service: it starts, answers one batch of requests, and exits.
 package main
 
 import (
@@ -27,7 +27,7 @@ func main() {
 		}
 	})
 
-	// A chat room. graft-paas holds the sockets (config: `route WS /chat hello`); this process only
+	// A chat room. graft-engine holds the sockets (config: `route WS /chat hello`); this process only
 	// decides who joins and what to do with a message, and runs only while there is something to do.
 	app.WebSocket("/chat", graft.WebSocket{
 		Connect: func(h *graft.Handler) ([]string, error) { return []string{"lobby"}, nil },
@@ -39,7 +39,7 @@ func main() {
 		},
 	})
 
-	// Every minute graft-paas starts this process and calls Heartbeat.
+	// Every minute graft-engine starts this process and calls Heartbeat.
 	app.CronAt(graft.Daily(3*time.Hour), Heartbeat)
 
 	app.Run()

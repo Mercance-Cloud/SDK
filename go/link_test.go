@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// A fake graft-paas on the other end of the pipes: it reads each call the executable
+// A fake graft-engine on the other end of the pipes: it reads each call the executable
 // writes and answers with the status and body it is told to.
 type fakeOS struct {
 	mu    sync.Mutex
@@ -32,11 +32,11 @@ func (f *fakeOS) last() (*http.Request, string) {
 func attachFake(t *testing.T, status int, reply string) (*link, *fakeOS) {
 	t.Helper()
 	toOS, fromExe := io.Pipe() // what the executable writes (calls)
-	toExe, fromOS := io.Pipe() // what graft-paas writes (replies)
+	toExe, fromOS := io.Pipe() // what graft-engine writes (replies)
 	l := newLink()
 	l.attach(&wire{w: fromExe})
 	fake := &fakeOS{}
-	go func() { // graft-paas
+	go func() { // graft-engine
 		br := bufio.NewReader(toOS)
 		for {
 			req, err := http.ReadRequest(br)
@@ -87,8 +87,8 @@ func TestConcurrentCallsGetTheirOwnReplies(t *testing.T) {
 	wg.Wait()
 }
 
-func TestACallWithNoGraftPaasOnTheOtherEndFailsInsteadOfHanging(t *testing.T) {
-	l := newLink() // never attached: not running under graft-paas
+func TestACallWithNoGraftEngineOnTheOtherEndFailsInsteadOfHanging(t *testing.T) {
+	l := newLink() // never attached: not running under graft-engine
 	if _, _, err := l.call("GET", "/cache/k", nil); err == nil {
 		t.Fatal("want an error")
 	}
@@ -97,7 +97,7 @@ func TestACallWithNoGraftPaasOnTheOtherEndFailsInsteadOfHanging(t *testing.T) {
 func TestACallFailsWhenTheInputEndsBeforeItsReply(t *testing.T) {
 	toOS, fromExe := io.Pipe()
 	toExe, fromOS := io.Pipe()
-	go io.Copy(io.Discard, toOS) // graft-paas reads the call and never answers
+	go io.Copy(io.Discard, toOS) // graft-engine reads the call and never answers
 	l := newLink()
 	l.attach(&wire{w: fromExe})
 	go l.readReplies(bufio.NewReader(toExe))

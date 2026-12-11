@@ -10,7 +10,7 @@ import (
 )
 
 // Run is the executable's main. With --graft-init (once, at deployment) it runs
-// the Init steps, declares its cron jobs to graft-paas and exits; otherwise it
+// the Init steps, declares its cron jobs to graft-engine and exits; otherwise it
 // serves the batch on stdin to stdout.
 func (a *App) Run() {
 	out := claimStdout()
@@ -19,7 +19,7 @@ func (a *App) Run() {
 
 // claimStdout returns the real stdout for the protocol and points os.Stdout at
 // stderr, so a stray fmt.Println in a handler cannot land in the middle of the
-// responses graft-paas is parsing.
+// responses graft-engine is parsing.
 func claimStdout() *os.File {
 	protocol := os.Stdout
 	os.Stdout = os.Stderr
@@ -37,7 +37,7 @@ func (a *App) run(args []string, getenv func(string) string, in io.Reader, out i
 			return 0
 		}
 	}
-	// GRAFT_SPAWN_UNIX_NANOS is the wall-clock moment graft-paas asked the OS to
+	// GRAFT_SPAWN_UNIX_NANOS is the wall-clock moment graft-engine asked the OS to
 	// start this process; the gap to now is the boot cost (OS + runtime start).
 	if n, err := strconv.ParseInt(getenv("GRAFT_SPAWN_UNIX_NANOS"), 10, 64); err == nil && n > 0 {
 		if gap := entered.UnixNano() - n; gap >= 0 {

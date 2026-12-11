@@ -7,7 +7,7 @@ export const raw = (method: string, path: string, body = "", extra = "") =>
 
 export type OnCall = (call: Request) => { status: number; body?: string };
 
-/** Plays graft-paas: feeds `input`, collects what the app writes, and answers its calls (X-Graft-Call). */
+/** Plays graft-engine: feeds `input`, collects what the app writes, and answers its calls (X-Graft-Call). */
 export async function play(app: App, input: string, opts: { onCall?: OnCall; expected?: number; init?: boolean } = {}) {
   const inp = new ByteReader();
   const written: (Request | Response)[] = [];

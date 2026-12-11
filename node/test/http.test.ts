@@ -51,7 +51,7 @@ test("a body of exactly the cap is read, and one byte more is refused", async ()
   await assert.rejects(req(`PUT /b HTTP/1.1\r\nContent-Length: ${MAX_BODY_BYTES + 1}\r\n\r\n`), ParseError);
 });
 
-test("what graft-paas's own parser refuses is refused here too", async () => {
+test("what graft-engine's own parser refuses is refused here too", async () => {
   const bad: Record<string, string> = {
     chunked: "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
     "conflicting lengths": "POST / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab",
@@ -71,7 +71,7 @@ test("what graft-paas's own parser refuses is refused here too", async () => {
 test("an empty input is a clean end", async () => assert.equal(await readMessage(reader()), null));
 
 test("a request is written with its own Content-Length and round-trips", async () => {
-  const bytes = encodeRequest("POST", "/x?y=1", [["Host", "graft-paas"], ["Content-Length", "999"]], Buffer.from("hello"));
+  const bytes = encodeRequest("POST", "/x?y=1", [["Host", "graft-engine"], ["Content-Length", "999"]], Buffer.from("hello"));
   const m = (await readMessage(reader(bytes))) as Request;
   assert.deepEqual([m.method, m.target, m.body.toString(), m.header("content-length")], ["POST", "/x?y=1", "hello", "5"]);
 });

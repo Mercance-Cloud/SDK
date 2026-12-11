@@ -1,4 +1,4 @@
-"""A Python graft-paas service. Run under graft-paas, not by hand: graft-paas starts it, sends the requests
+"""A Python graft-engine service. Run under graft-engine, not by hand: graft-engine starts it, sends the requests
 on stdin and reads the answers on stdout. Python here is single-threaded: one request at a time."""
 import os
 import sys

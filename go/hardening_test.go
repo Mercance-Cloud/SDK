@@ -13,7 +13,7 @@ import (
 )
 
 // The same requests the Rust parser (crates/http-parser) refuses. If Go let one
-// through, graft-paas would not need to refuse it; if Rust let one through that Go
+// through, graft-engine would not need to refuse it; if Rust let one through that Go
 // refuses, Serve would stop reading and fail every request after it.
 var rejectedByRust = []string{
 	"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n",
@@ -168,7 +168,7 @@ func TestAnAnswerIsWrittenBeforeTheInputHasEvenEnded(t *testing.T) {
 	}
 }
 
-func TestAnswerOfTenMiBGoesThroughAsGraftPaasAccepts(t *testing.T) {
+func TestAnswerOfTenMiBGoesThroughAsGraftEngineAccepts(t *testing.T) {
 	const tenMiB = 10 * 1024 * 1024
 	app := New()
 	app.GET("/ten", func(h *Handler) { h.String(200, strings.Repeat("x", tenMiB)) })
@@ -177,6 +177,6 @@ func TestAnswerOfTenMiBGoesThroughAsGraftPaasAccepts(t *testing.T) {
 		t.Fatalf("err=%v replies=%d", err, len(got))
 	}
 	if got[0].status != 200 || len(got[0].body) != tenMiB {
-		t.Fatalf("status %d, %d bytes: a 10 MiB answer must pass (graft-paas accepts up to 10 MiB)", got[0].status, len(got[0].body))
+		t.Fatalf("status %d, %d bytes: a 10 MiB answer must pass (graft-engine accepts up to 10 MiB)", got[0].status, len(got[0].body))
 	}
 }

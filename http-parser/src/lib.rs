@@ -348,7 +348,7 @@ pub fn read_response<R: BufRead>(r: &mut R) -> Result<Option<Response>, ParseErr
     }))
 }
 
-/// Either kind of message, for a stream that carries both: the pipe between graft-paas
+/// Either kind of message, for a stream that carries both: the pipe between graft-engine
 /// and an executable holds requests (calls) one way and responses (answers) the other,
 /// and each side must tell which one is next.
 #[derive(Debug, Clone, PartialEq)]

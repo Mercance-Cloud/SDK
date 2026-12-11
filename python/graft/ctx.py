@@ -13,7 +13,7 @@ class Refused(Exception):
 
 
 class Cache:
-    """This process's slice of graft-paas's cache. Keys belong to this process only: graft-paas adds the
+    """This process's slice of graft-engine's cache. Keys belong to this process only: graft-engine adds the
     process ID in front. Calls travel over the process's own pipes, never a network."""
 
     def __init__(self, link):
@@ -60,7 +60,7 @@ class Ctx:
 
     @property
     def client_ip(self):
-        """The caller's address as graft-paas saw it; a client cannot choose it."""
+        """The caller's address as graft-engine saw it; a client cannot choose it."""
         return self._req.header("X-Graft-Client-IP") or ""
 
     def param(self, name):
@@ -98,8 +98,8 @@ class Ctx:
         self.set_header("Content-Type", content_type)
 
     def service(self, name, method, path, body=b""):
-        """Calls another executable over graft-paas's pipes (no network is involved) and returns
-        (status, body). It works only if graft-paas's config puts both in a common `network` group;
+        """Calls another executable over graft-engine's pipes (no network is involved) and returns
+        (status, body). It works only if graft-engine's config puts both in a common `network` group;
         otherwise the status is 403."""
         if not _SERVICE_NAME.match(name or ""):
             raise ValueError(f"graft: bad service name {name!r} (letters, digits, - and _)")
@@ -109,10 +109,10 @@ class Ctx:
             path = "/" + path
         return self._link.call(method.upper(), f"/service/{name}{path}", body)
 
-    # -- WebSockets: graft-paas holds the connections; these decide and push --------------------
+    # -- WebSockets: graft-engine holds the connections; these decide and push --------------------
     @property
     def ws_conn(self):
-        """The connection a request is about (0 when it is not a WebSocket event). Set by graft-paas."""
+        """The connection a request is about (0 when it is not a WebSocket event). Set by graft-engine."""
         try:
             return int(self._req.header("X-Graft-WS-Conn") or 0)
         except ValueError:

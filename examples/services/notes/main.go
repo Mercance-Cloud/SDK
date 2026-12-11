@@ -1,4 +1,4 @@
-// notes is a graft-paas service that keeps notes in graft-paas's cache.
+// notes is a graft-engine service that keeps notes in graft-engine's cache.
 package main
 
 import (

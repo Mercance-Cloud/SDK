@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare the Go and Rust bench services through graft-paas.
+# Compare the Go and Rust bench services through graft-engine.
 #
 #   examples/compare.sh [runs] [what]
 #
@@ -7,14 +7,14 @@
 #         (default fib?n=30; "work/" is added for everything except ping)
 #
 # Each request is sent on its own so every one is a fresh process (a cold start).
-# Numbers come from the Server-Timing header graft-paas adds, in milliseconds:
-#   queue    waiting in graft-paas's batch window
-#   spawn    graft-paas starting the process (part of boot)
-#   boot     from graft-paas asking for the process to the start of its main()
+# Numbers come from the Server-Timing header graft-engine adds, in milliseconds:
+#   queue    waiting in graft-engine's batch window
+#   spawn    graft-engine starting the process (part of boot)
+#   boot     from graft-engine asking for the process to the start of its main()
 #   handler  the function itself, as the executable measured it
-#   run      from graft-paas asking for the process until its answer arrived
-#   total    graft-paas's whole view of the request
-#   wall     what curl saw, including the network hop to graft-paas
+#   run      from graft-engine asking for the process until its answer arrived
+#   total    graft-engine's whole view of the request
+#   wall     what curl saw, including the network hop to graft-engine
 set -euo pipefail
 
 RUNS=${1:-20}

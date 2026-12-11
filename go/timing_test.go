@@ -11,7 +11,7 @@ import (
 func TestResponsesCarryBootAndHandlerTimings(t *testing.T) {
 	app := New()
 	app.GET("/nap", func(h *Handler) { time.Sleep(25 * time.Millisecond); h.String(200, "ok") })
-	// graft-paas says it asked for the process 80 ms ago.
+	// graft-engine says it asked for the process 80 ms ago.
 	spawned := time.Now().Add(-80 * time.Millisecond).UnixNano()
 	env := envOf(map[string]string{"GRAFT_SPAWN_UNIX_NANOS": strconv.FormatInt(spawned, 10)})
 

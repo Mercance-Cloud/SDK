@@ -1,6 +1,6 @@
-"""graft: write a graft-paas executable in Python.
+"""graft: write a graft-engine executable in Python.
 
-graft-paas starts the script with a batch of HTTP requests on stdin and expects the answers on
+graft-engine starts the script with a batch of HTTP requests on stdin and expects the answers on
 stdout, in the same order. Handlers look like any web controller:
 
     import graft

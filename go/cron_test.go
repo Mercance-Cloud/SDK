@@ -128,7 +128,7 @@ func TestCronHeaderAndPathMustAgree(t *testing.T) {
 	}
 }
 
-// A schedule in words is graft-paas's to read (it answers a 400 naming the job if it cannot), so
+// A schedule in words is graft-engine's to read (it answers a 400 naming the job if it cannot), so
 // the SDK passes it through with its spaces tidied.
 func TestRegisterSendsAScheduleWrittenInWordsAsIs(t *testing.T) {
 	l, fake := attachFake(t, 204, "")

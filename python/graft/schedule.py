@@ -6,7 +6,7 @@
 
 Times of day are `datetime.time` (whole minutes, no tzinfo: the schedule is UTC); an interval is a
 `datetime.timedelta`; days are `Weekday` and `Month`. A schedule that cannot exist raises where it
-is written, before the service starts. graft-paas also refuses anything that would run more than
+is written, before the service starts. graft-engine also refuses anything that would run more than
 once an hour.
 """
 import datetime

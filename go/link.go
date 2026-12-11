@@ -11,14 +11,14 @@ import (
 	"time"
 )
 
-// The executable's only way to reach graft-paas is the pair of pipes it was started with:
+// The executable's only way to reach graft-engine is the pair of pipes it was started with:
 // no network address, no token. Calls (cache, cron) leave on stdout as HTTP requests that
-// carry an X-Graft-Call id; graft-paas answers on stdin with a response repeating the id.
+// carry an X-Graft-Call id; graft-engine answers on stdin with a response repeating the id.
 // Because it needs no network, the executable can be started with none.
 
 const callTimeout = 5 * time.Second
 
-var errNotUnderGraft = errors.New("graft: not running under graft-paas (no pipe to call it on)")
+var errNotUnderGraft = errors.New("graft: not running under graft-engine (no pipe to call it on)")
 
 // wire serializes writes to stdout: answers to requests and calls share it, and a message
 // must never be split by another.
@@ -57,7 +57,7 @@ func (l *link) attach(w *wire) {
 	l.mu.Unlock()
 }
 
-// call sends one request to graft-paas and waits for its reply.
+// call sends one request to graft-engine and waits for its reply.
 func (l *link) call(method, target string, body []byte) (int, []byte, error) {
 	l.mu.Lock()
 	if l.out == nil {
@@ -90,12 +90,12 @@ func (l *link) call(method, target string, body []byte) (int, []byte, error) {
 	select {
 	case r, ok := <-ch:
 		if !ok {
-			return 0, nil, errors.New("graft: input closed before graft-paas replied")
+			return 0, nil, errors.New("graft: input closed before graft-engine replied")
 		}
 		return r.status, r.body, nil
 	case <-time.After(callTimeout):
 		l.forget(id)
-		return 0, nil, errors.New("graft: graft-paas did not reply in time")
+		return 0, nil, errors.New("graft: graft-engine did not reply in time")
 	}
 }
 

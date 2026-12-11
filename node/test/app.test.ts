@@ -5,7 +5,7 @@ import { MAX_BODY_BYTES, MAX_HEADER_BYTES } from "../src/http.ts";
 import { raw, play, quiet, text } from "./support.ts";
 
 
-test("requests are answered in order, each carrying the id graft-paas matches answers by", async () => {
+test("requests are answered in order, each carrying the id graft-engine matches answers by", async () => {
   const app = quiet();
   app.get("/a", (c) => c.string(200, "A"));
   app.post("/b", (c) => c.string(201, "B:" + c.body.toString()));
@@ -118,11 +118,11 @@ test("a call to another service waits for its reply; requests that arrive meanwh
     onCall: (call) => ({ status: 200, body: "html:" + call.body.toString() }),
   });
   assert.deepEqual(answers.map(text), ["200:html:tree", "other"]);
-  assert.deepEqual([calls[0].method, calls[0].target, calls[0].header("host")], ["POST", "/service/renderer/render", "graft-paas"]);
+  assert.deepEqual([calls[0].method, calls[0].target, calls[0].header("host")], ["POST", "/service/renderer/render", "graft-engine"]);
 });
 
-test("a call outside graft-paas says so", async () => {
-  await assert.rejects(quiet().service("x", "GET", "/"), /not running under graft-paas/);
+test("a call outside graft-engine says so", async () => {
+  await assert.rejects(quiet().service("x", "GET", "/"), /not running under graft-engine/);
 });
 
 test("a bad service name is refused before anything is sent", async () => {

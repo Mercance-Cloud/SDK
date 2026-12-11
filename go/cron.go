@@ -38,7 +38,7 @@ func deriveKey(fn HandlerFunc) (string, error) {
 }
 
 // Cron schedules fn. spec is 5 cron fields ("0 3 * * *") or words ("daily at 3am", "every monday at 9am",
-// "monthly on the 15th at 6:30am"), always UTC; graft-paas reads it and refuses the registration, naming the
+// "monthly on the 15th at 6:30am"), always UTC; graft-engine reads it and refuses the registration, naming the
 // job, if it cannot or if it would run more than once an hour. The job key is
 // derived from the function's name; use CronKey for an anonymous function.
 func (a *App) Cron(spec string, fn HandlerFunc) {
@@ -65,7 +65,7 @@ func (a *App) CronKey(key, spec string, fn HandlerFunc) {
 	a.cronByKey[key] = job
 }
 
-// register tells graft-paas about this executable's cron jobs, replacing any it
+// register tells graft-engine about this executable's cron jobs, replacing any it
 // had before. The init run (--graft-init) calls it after the Init steps.
 func (a *App) register() error {
 	jobs := append([]*cronJob(nil), a.cronJobs...)

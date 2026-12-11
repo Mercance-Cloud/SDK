@@ -48,7 +48,7 @@ func TestConnectionCallsUseTheConnectionId(t *testing.T) {
 	}
 }
 
-func TestAnErrorStatusFromGraftPaasIsAnError(t *testing.T) {
+func TestAnErrorStatusFromGraftEngineIsAnError(t *testing.T) {
 	f := &fakeTransport{status: 404, reply: "no such connection"}
 	if err := handlerWith(f).WSSend(9, []byte("x")); err == nil || !strings.Contains(err.Error(), "no such connection") {
 		t.Fatalf("got %v", err)
@@ -58,7 +58,7 @@ func TestAnErrorStatusFromGraftPaasIsAnError(t *testing.T) {
 	}
 }
 
-func TestOutsideGraftPaasWebSocketCallsError(t *testing.T) {
+func TestOutsideGraftEngineWebSocketCallsError(t *testing.T) {
 	h := &Handler{Cache: newCache(newLink())}
 	if _, err := h.Publish("room", nil); err == nil {
 		t.Fatal("want an error")

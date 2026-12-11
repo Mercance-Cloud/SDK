@@ -42,9 +42,9 @@ test("as a process: with --graft-batch=n it exits after n answers even though th
   assert.equal(((await messages(p.stdout())) as Response[])[0].status, 200);
 });
 
-test("as a process: --graft-init runs the steps, registers no cron jobs, and exits 0 once graft-paas accepts", async () => {
+test("as a process: --graft-init runs the steps, registers no cron jobs, and exits 0 once graft-engine accepts", async () => {
   const p = start("--graft-init");
-  // graft-paas's side: wait for the PUT /cron call, then answer it
+  // graft-engine's side: wait for the PUT /cron call, then answer it
   const seen = new ByteReader();
   p.child.stdout.on("data", (b) => seen.push(b));
   const call = (await readMessage(seen)) as Request;
@@ -54,7 +54,7 @@ test("as a process: --graft-init runs the steps, registers no cron jobs, and exi
   assert.match(p.stderr(), /an init print/);
 });
 
-test("as a process: an init run that graft-paas refuses exits 1", async () => {
+test("as a process: an init run that graft-engine refuses exits 1", async () => {
   const p = start("--graft-init");
   const seen = new ByteReader();
   p.child.stdout.on("data", (b) => seen.push(b));

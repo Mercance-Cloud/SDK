@@ -7,7 +7,7 @@ type Connect = dyn Fn(&mut Ctx) -> Result<Vec<String>, String> + Send + Sync;
 type Event = dyn Fn(&mut Ctx) + Send + Sync;
 
 /// The three things that happen on a WebSocket path. Register with `App::websocket` and add a
-/// `route WS <path> <process>` line to graft-paas's config.
+/// `route WS <path> <process>` line to graft-engine's config.
 #[derive(Default)]
 pub struct WebSocket {
     connect: Option<Arc<Connect>>,

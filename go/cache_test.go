@@ -11,7 +11,7 @@ type seen struct {
 	method, uri, body string
 }
 
-// fakeTransport stands in for the link to graft-paas and records the last call.
+// fakeTransport stands in for the link to graft-engine and records the last call.
 type fakeTransport struct {
 	status int
 	reply  string
@@ -89,9 +89,9 @@ func TestCacheNon2xxIsAnErrorNamingTheStatus(t *testing.T) {
 	}
 }
 
-func TestACacheOutsideGraftPaasErrorsOnEveryCall(t *testing.T) {
+func TestACacheOutsideGraftEngineErrorsOnEveryCall(t *testing.T) {
 	c := newCache(newLink()) // never attached to pipes
-	if err := c.Put("k", []byte("v"), 0); err == nil || !strings.Contains(err.Error(), "graft-paas") {
+	if err := c.Put("k", []byte("v"), 0); err == nil || !strings.Contains(err.Error(), "graft-engine") {
 		t.Fatalf("got %v", err)
 	}
 	if _, _, err := c.Get("k"); err == nil {

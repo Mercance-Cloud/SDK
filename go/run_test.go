@@ -16,10 +16,10 @@ func envOf(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
-// graftPaas plays graft-paas on the other side of the executable's pipes: it feeds the batch's
+// graftEngine plays graft-engine on the other side of the executable's pipes: it feeds the batch's
 // requests to stdin, answers every call the executable makes with the configured status,
 // and collects the answers to the requests.
-type graftPaas struct {
+type graftEngine struct {
 	status  int
 	reply   string
 	mu      sync.Mutex
@@ -27,7 +27,7 @@ type graftPaas struct {
 	answers []reply
 }
 
-func (g *graftPaas) last() seen {
+func (g *graftEngine) last() seen {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if len(g.calls) == 0 {
@@ -36,9 +36,9 @@ func (g *graftPaas) last() seen {
 	return g.calls[len(g.calls)-1]
 }
 
-// run executes the app as graft-paas would: requests in, and `wantAnswers` answers expected
+// run executes the app as graft-engine would: requests in, and `wantAnswers` answers expected
 // before the input is closed.
-func (g *graftPaas) run(app *App, args []string, requests string, wantAnswers int) (code int, errOut string) {
+func (g *graftEngine) run(app *App, args []string, requests string, wantAnswers int) (code int, errOut string) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	var wg sync.WaitGroup
@@ -55,7 +55,7 @@ func (g *graftPaas) run(app *App, args []string, requests string, wantAnswers in
 	if wantAnswers == 0 {
 		defer closeIn()
 	}
-	go func() { // what graft-paas reads from the executable's stdout
+	go func() { // what graft-engine reads from the executable's stdout
 		defer wg.Done()
 		br := bufio.NewReader(outR)
 		for {
@@ -109,13 +109,13 @@ func TestInitFlagExitCodes(t *testing.T) {
 	app := New()
 	app.CronKey("job", "* * * * *", namedJob)
 
-	ok := &graftPaas{status: 204}
+	ok := &graftEngine{status: 204}
 	if code, errOut := ok.run(app, []string{"--graft-init"}, "", 0); code != 0 {
 		t.Fatalf("success path exited %d: %s", code, errOut)
 	}
 	app2 := New()
 	app2.CronKey("job", "* * * * *", namedJob)
-	if code, _ := (&graftPaas{status: 400, reply: "nope"}).run(app2, []string{"--graft-init"}, "", 0); code != 1 {
+	if code, _ := (&graftEngine{status: 400, reply: "nope"}).run(app2, []string{"--graft-init"}, "", 0); code != 1 {
 		t.Fatalf("rejected registration exited %d", code)
 	}
 	if len(ok.answers) != 0 {
@@ -134,7 +134,7 @@ func TestNormalModeServesStdinToStdout(t *testing.T) {
 }
 
 func TestARunEndsWhenItsBatchIsAnsweredWithoutWaitingForTheInputToEnd(t *testing.T) {
-	// graft-paas keeps stdin open after the requests, to send replies; the run must not wait for it.
+	// graft-engine keeps stdin open after the requests, to send replies; the run must not wait for it.
 	app := New()
 	app.GET("/hello", func(h *Handler) { h.String(200, "hi") })
 	var out, errOut bytes.Buffer
@@ -153,7 +153,7 @@ func TestARunEndsWhenItsBatchIsAnsweredWithoutWaitingForTheInputToEnd(t *testing
 }
 
 func TestCacheCallsInAHandlerGoOutOnStdoutAndAreAnsweredOnStdin(t *testing.T) {
-	g := &graftPaas{status: 204}
+	g := &graftEngine{status: 204}
 	app := New()
 	app.GET("/save", func(h *Handler) {
 		if err := h.Cache.Put("k", []byte("v"), 0); err != nil {
@@ -174,7 +174,7 @@ func TestCacheCallsInAHandlerGoOutOnStdoutAndAreAnsweredOnStdin(t *testing.T) {
 	}
 }
 
-func TestACacheCallOutsideGraftPaasReportsAnErrorNotAHang(t *testing.T) {
+func TestACacheCallOutsideGraftEngineReportsAnErrorNotAHang(t *testing.T) {
 	app := New()
 	app.GET("/save", func(h *Handler) {
 		if err := h.Cache.Put("k", []byte("v"), 0); err != nil {
@@ -204,14 +204,14 @@ func TestInitFunctionsRunOnlyInInitMode(t *testing.T) {
 	if runs != 0 {
 		t.Fatalf("init ran %d times during request runs", runs)
 	}
-	g := &graftPaas{status: 204}
+	g := &graftEngine{status: 204}
 	if code, errs := g.run(app, []string{"--graft-init"}, "", 0); code != 0 || runs != 1 {
 		t.Fatalf("init mode: code=%d runs=%d err=%s", code, runs, errs)
 	}
 }
 
 func TestInitCanUseTheCacheAndRunsBeforeCronRegistration(t *testing.T) {
-	g := &graftPaas{status: 204}
+	g := &graftEngine{status: 204}
 	app := New()
 	app.Init(func(c *Cache) error { return c.Put("seeded", []byte("yes"), 0) })
 	app.CronKey("job", "* * * * *", namedJob)
@@ -224,7 +224,7 @@ func TestInitCanUseTheCacheAndRunsBeforeCronRegistration(t *testing.T) {
 }
 
 func TestFailedInitStopsBeforeCronAndExits1(t *testing.T) {
-	g := &graftPaas{status: 204}
+	g := &graftEngine{status: 204}
 	app := New()
 	second := false
 	app.Init(func(c *Cache) error { return fmt.Errorf("migration broke") })

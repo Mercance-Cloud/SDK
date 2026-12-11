@@ -17,7 +17,7 @@ def _text(status, msg):
 
 
 def _render(status, headers, body):
-    """The bytes of one answer. graft-paas's parser stops at a response bigger than its limits, which would
+    """The bytes of one answer. graft-engine's parser stops at a response bigger than its limits, which would
     fail every answer after it, so those become a 500 here."""
     data = _http.Response(status, headers, body).to_bytes()
     head_len = data.find(b"\r\n\r\n")
@@ -64,7 +64,7 @@ class App:
         return self.route("PATCH", pattern, fn)
 
     def websocket(self, path, on_connect=None, on_message=None, on_close=None):
-        """Serves the WebSocket clients of path (add `route WS <path> <process>` to graft-paas's config).
+        """Serves the WebSocket clients of path (add `route WS <path> <process>` to graft-engine's config).
         on_connect(c) decides whether a client may join: return the channels to put it in, or raise
         graft.Refused(text) to turn it away (403). on_message(c) handles a message (c.body, c.ws_conn): answer
         with c.string(200, reply) to reply to that client, or answer nothing. A status of 300 or more ends
@@ -100,7 +100,7 @@ class App:
 
     # -- deployment ------------------------------------------------------------------------
     def init(self, fn):
-        """A setup step: fn(cache). Runs once, when graft-paas deploys the executable (the run started with
+        """A setup step: fn(cache). Runs once, when graft-engine deploys the executable (the run started with
         --graft-init), in declaration order, before the cron jobs are registered; never while serving.
         Raising stops the init run: later steps and the cron registration are skipped and the exit code is 1."""
         self._inits.append(fn)
@@ -108,7 +108,7 @@ class App:
 
     def cron(self, key, spec, fn=None):
         """Declares a cron job. spec is a typed graft.Schedule (graft.daily(time(3))), 5 cron fields ("0 3 * * *") or words ("daily at 3am", "every monday at 9am"),
-        always UTC, read by graft-paas (it refuses a job it cannot read or that would run more than hourly); graft-paas runs it by calling this executable with
+        always UTC, read by graft-engine (it refuses a job it cannot read or that would run more than hourly); graft-engine runs it by calling this executable with
         POST /__cron/<key>. Use as a decorator, or pass fn."""
         if not _CRON_KEY.match(key):
             raise ValueError(f"graft: cron key {key!r} must be 1-64 characters from A-Z a-z 0-9 . _ -")
@@ -195,14 +195,14 @@ class App:
             raise GraftError(f"graft: register: status {status}: {reply.decode(errors='replace').strip()}")
 
     def serve(self, rfile, wfile):
-        """Serves requests from rfile to wfile (no graft-paas needed): returns an error string or None."""
+        """Serves requests from rfile to wfile (no graft-engine needed): returns an error string or None."""
         self._link.attach(wfile, rfile)
         return self._serve(None, 0)
 
     def _serve(self, boot_us, expected):
         """One request at a time, in order, each answered as soon as it is handled: the answer is written
         before the next request is even read, so the input need not end first. (One thread, no extra
-        processes: concurrency, when wanted, is graft-paas starting more workers.)"""
+        processes: concurrency, when wanted, is graft-engine starting more workers.)"""
         answered = 0
         while True:
             try:
@@ -215,7 +215,7 @@ class App:
                 status, headers, body = self._handle(req, boot_us)
                 rid = req.header("X-Graft-Req")
                 if rid is not None:
-                    headers = headers + [("X-Graft-Req", rid)]  # graft-paas matches answers to requests by this id
+                    headers = headers + [("X-Graft-Req", rid)]  # graft-engine matches answers to requests by this id
                 self._link.send(_render(status, headers, body))
                 boot_us = None  # a process is started once: only its first answer reports the start
             except OSError as e:
@@ -231,7 +231,7 @@ class App:
         except Exception:  # noqa: BLE001 - a handler bug is a 500 for this request only
             traceback.print_exc(file=sys.stderr)
             status, headers, body = _text(500, "internal error")
-        # graft-paas turns these into Server-Timing and removes them before the client sees them.
+        # graft-engine turns these into Server-Timing and removes them before the client sees them.
         headers = headers + [("X-Graft-Handler-Us", str(int((time.perf_counter() - started) * 1e6)))]
         if boot_us is not None:
             headers.append(("X-Graft-Boot-Us", str(boot_us)))
@@ -239,7 +239,7 @@ class App:
 
     def _dispatch(self, req):
         path = req.path
-        # A cron fire is graft-paas's own request, marked by a header it adds (and strips from outsiders).
+        # A cron fire is graft-engine's own request, marked by a header it adds (and strips from outsiders).
         cron_key = path[len("/__cron/"):] if path.startswith("/__cron/") else None
         claimed = req.header("X-Graft-Cron")
         if cron_key is not None and claimed is not None:

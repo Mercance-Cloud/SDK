@@ -1,6 +1,6 @@
-//! graft: write a graft-paas executable in Rust.
+//! graft: write a graft-engine executable in Rust.
 //!
-//! graft-paas starts the executable with a batch of HTTP requests on stdin and
+//! graft-engine starts the executable with a batch of HTTP requests on stdin and
 //! expects the answers on stdout, in the same order. Handlers look like any web
 //! controller:
 //!
@@ -102,7 +102,7 @@ impl App {
         self.handle("PATCH", pattern, f)
     }
 
-    /// A setup step. It runs once, when graft-paas deploys the executable (the run
+    /// A setup step. It runs once, when graft-engine deploys the executable (the run
     /// started with `--graft-init`), in declaration order, before the cron jobs are
     /// registered. It never runs while serving requests. An `Err` stops the init
     /// run: later steps and the cron registration are skipped and the exit code is 1.
@@ -115,8 +115,8 @@ impl App {
 
     /// Declares a cron job. `spec` is a typed `Schedule` (`Schedule::daily(3, 0)`), 5 cron fields
     /// (`"0 3 * * *"`) or words (`"daily at 3am"`,
-    /// `"every monday at 9am"`), always UTC; graft-paas reads it and refuses a job it cannot read or that
-    /// would run more than once an hour. graft-paas runs the job: it starts this
+    /// `"every monday at 9am"`), always UTC; graft-engine reads it and refuses a job it cannot read or that
+    /// would run more than once an hour. graft-engine runs the job: it starts this
     /// executable with `POST /__cron/<key>`. The key must be unique; Rust has no
     /// function names to derive one from, so it is explicit.
     pub fn cron<F>(&mut self, key: &str, spec: impl AsRef<str>, f: F)
@@ -168,7 +168,7 @@ impl App {
             };
         }
 
-        // GRAFT_SPAWN_UNIX_NANOS: the wall-clock moment graft-paas asked the OS to
+        // GRAFT_SPAWN_UNIX_NANOS: the wall-clock moment graft-engine asked the OS to
         // start this process. The gap to now is the boot cost.
         let boot_us: Option<u64> = env("GRAFT_SPAWN_UNIX_NANOS")
             .and_then(|n| n.parse::<u128>().ok())
@@ -177,7 +177,7 @@ impl App {
                 now.checked_sub(spawned).map(|gap| (gap / 1000) as u64)
             });
         // How many requests this run was handed: once they are all answered, the run is over,
-        // even though graft-paas keeps stdin open a little longer for replies.
+        // even though graft-engine keeps stdin open a little longer for replies.
         let expected = args
             .iter()
             .find_map(|a| a.strip_prefix("--graft-batch="))
@@ -202,7 +202,7 @@ impl App {
         }
     }
 
-    /// The init run: every init step, then the cron registration, talking to graft-paas over
+    /// The init run: every init step, then the cron registration, talking to graft-engine over
     /// the same pipes as a serving run (calls on `out`, replies on `input`).
     fn run_init<R: BufRead + Send + 'static, W: Write>(&self, input: R, out: &mut W, cache: &Cache) -> Result<(), String> {
         let (tx, rx) = channel::<Event>();
@@ -218,7 +218,7 @@ impl App {
                 match rx.recv() {
                     Ok(Event::Call(bytes)) => {
                         if let Err(e) = out.write_all(&bytes).and_then(|_| out.flush()) {
-                            return Err(format!("graft: cannot write to graft-paas: {e}"));
+                            return Err(format!("graft: cannot write to graft-engine: {e}"));
                         }
                     }
                     Ok(Event::Done(result)) => return result,
@@ -280,7 +280,7 @@ impl App {
                     Event::Request(req) => {
                         let i = seen;
                         seen += 1;
-                        // graft-paas tags a request with an id and matches the answer by it, so a tagged
+                        // graft-engine tags a request with an id and matches the answer by it, so a tagged
                         // request is answered the moment it is ready, whatever came before it.
                         if let Some(id) = req.header("X-Graft-Req") {
                             tags.insert(i, id.to_string());
@@ -338,7 +338,7 @@ impl App {
             r.set_header("Content-Type", "text/plain; charset=utf-8");
             r
         });
-        // graft-paas turns these into Server-Timing and removes them before the client sees them.
+        // graft-engine turns these into Server-Timing and removes them before the client sees them.
         resp.set_header("X-Graft-Handler-Us", &started.elapsed().as_micros().to_string());
         if let Some(b) = boot_us {
             resp.set_header("X-Graft-Boot-Us", &b.to_string());
@@ -348,7 +348,7 @@ impl App {
 
     fn route(&self, req: Request, cache: &Cache) -> Response {
         let path = req.path().to_string();
-        // A cron fire: graft-paas's own request, marked by the header. A bare
+        // A cron fire: graft-engine's own request, marked by the header. A bare
         // /__cron/ path from anywhere else is just an unknown path.
         if let (Some(key), Some(claimed)) = (path.strip_prefix("/__cron/"), req.header("X-Graft-Cron")) {
             return match self.crons.iter().find(|j| j.key == key && j.key == claimed) {
@@ -387,7 +387,7 @@ fn text(status: u16, msg: &str) -> Response {
     r
 }
 
-/// Writes one answer. graft-paas's parser stops at a response bigger than its
+/// Writes one answer. graft-engine's parser stops at a response bigger than its
 /// limits, which would fail every answer after it, so those become a 500 here.
 fn write_response<W: Write>(out: &mut W, resp: Response) -> io::Result<()> {
     let mut bytes = resp.to_bytes();

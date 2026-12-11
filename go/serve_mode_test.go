@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// In serve mode graft-paas tags each request with X-Graft-Req and matches answers by that id,
+// In serve mode graft-engine tags each request with X-Graft-Req and matches answers by that id,
 // so an answer is written the moment it is ready instead of waiting behind slower neighbours.
 func TestAnswersToTaggedRequestsComeBackAsSoonAsTheyAreReadyWithTheirId(t *testing.T) {
 	app := New()
