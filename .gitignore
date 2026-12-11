@@ -7,3 +7,6 @@ __pycache__/
 examples/services/bin/
 *.log
 .env
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
