@@ -1,0 +1,3 @@
+[workspace]
+members = ["rust", "http-parser", "examples/rust-services/*"]
+resolver = "2"

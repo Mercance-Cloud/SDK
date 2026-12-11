@@ -1,0 +1,405 @@
+import { ByteReader, encodeResponse, MAX_BODY_BYTES, MAX_HEADER_BYTES } from "./http.ts";
+import type { Headers, Request } from "./http.ts";
+import { GraftError, Link } from "./link.ts";
+import type { Write } from "./link.ts";
+import { Router } from "./router.ts";
+import type { Schedule } from "./schedule.ts";
+
+const SERVICE_NAME = /^[A-Za-z0-9_-]+$/;
+const CRON_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
+const IMPORTED_NS = BigInt(Date.now()) * 1_000_000n; // the earliest this script can measure itself
+
+/** Throw it from a handler to answer with this status and text. */
+export class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Reply = { status: number; body: Buffer };
+
+/** This process's slice of graft-paas's cache. Keys belong to this process only: graft-paas adds the process ID in front. */
+export class Cache {
+  #link: Link;
+  constructor(link: Link) {
+    this.#link = link;
+  }
+  async #ok(what: string, r: Reply): Promise<Reply> {
+    if (Math.floor(r.status / 100) !== 2 && !(what === "get" && r.status === 404)) {
+      throw new GraftError(`graft: cache ${what}: status ${r.status}: ${r.body.subarray(0, 512).toString()}`);
+    }
+    return r;
+  }
+  /** Stores value. With ttl seconds it expires after that long (rounded up). */
+  async put(key: string, value: string | Buffer, ttl?: number): Promise<void> {
+    let target = "/cache/" + encodeURIComponent(key);
+    if (ttl !== undefined && ttl > 0) target += `?ttl=${Math.ceil(ttl)}`;
+    await this.#ok("put", await this.#link.call("PUT", target, Buffer.from(value)));
+  }
+  /** The value, or null when the key is missing. */
+  async get(key: string): Promise<Buffer | null> {
+    const r = await this.#ok("get", await this.#link.call("GET", "/cache/" + encodeURIComponent(key)));
+    return r.status === 404 ? null : r.body;
+  }
+  async delete(key: string): Promise<void> {
+    await this.#ok("delete", await this.#link.call("DELETE", "/cache/" + encodeURIComponent(key)));
+  }
+}
+
+/** The request context passed to every handler. */
+export class Ctx {
+  readonly method: string;
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly params: Record<string, string>;
+  readonly body: Buffer;
+  readonly cache: Cache;
+  #req: Request;
+  #app: App;
+  #status = 200;
+  #headers: Headers = [];
+  #out: Buffer = Buffer.alloc(0);
+
+  constructor(req: Request, params: Record<string, string>, app: App) {
+    this.#req = req;
+    this.#app = app;
+    this.method = req.method;
+    this.path = req.path;
+    this.query = new URLSearchParams(req.query);
+    this.params = params;
+    this.body = req.body;
+    this.cache = app.cache;
+  }
+
+  header(name: string): string | null {
+    return this.#req.header(name);
+  }
+
+  /** The body read as JSON; unreadable JSON answers 400. */
+  readJSON<T = unknown>(): T {
+    try {
+      return JSON.parse(this.body.toString("utf8")) as T;
+    } catch {
+      throw new HttpError(400, "the body is not valid JSON");
+    }
+  }
+
+  /** The caller's address as graft-paas saw it; a client cannot choose it. Empty when graft-paas did not say. */
+  get clientIp(): string {
+    return this.#req.header("X-Graft-Client-IP") ?? "";
+  }
+
+  /** Sets a header, replacing every value it had. */
+  setHeader(name: string, value: string): void {
+    this.#headers = this.#headers.filter(([k]) => k.toLowerCase() !== name.toLowerCase());
+    this.#headers.push([name, value]);
+  }
+  /** Adds a header value, keeping the ones already there: one answer can carry several Set-Cookie. */
+  addHeader(name: string, value: string): void {
+    this.#headers.push([name, value]);
+  }
+  status(code: number): void {
+    this.#status = code;
+    this.#out = Buffer.alloc(0);
+  }
+  string(code: number, text: string): void {
+    this.bytes(code, Buffer.from(text, "utf8"), "text/plain; charset=utf-8");
+  }
+  json(code: number, value: unknown): void {
+    this.bytes(code, Buffer.from(JSON.stringify(value), "utf8"), "application/json; charset=utf-8");
+  }
+  bytes(code: number, data: Buffer, contentType: string): void {
+    this.#status = code;
+    this.#out = data;
+    this.setHeader("Content-Type", contentType);
+  }
+
+  /** Calls another executable over graft-paas's pipes. It works only if graft-paas's config puts both in a common `network` group; otherwise the status is 403. */
+  service(name: string, method: string, path: string, body?: string | Buffer): Promise<Reply> {
+    return this.#app.service(name, method, path, body);
+  }
+
+  // -- WebSockets: graft-paas holds the connections; these decide and push ------------------------
+
+  /** The connection a request is about (0 when it is not a WebSocket event). Set by graft-paas. */
+  get wsConn(): number {
+    const n = Number(this.#req.header("X-Graft-WS-Conn") ?? 0);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  }
+
+  /** Whether the message being handled is binary rather than text. */
+  get wsBinary(): boolean {
+    return this.#req.header("X-Graft-WS-Type") === "binary";
+  }
+
+  /** Lets a connecting client in, putting it in the named channels. */
+  wsAccept(...channels: string[]): void {
+    if (channels.length > 0) this.setHeader("X-Graft-WS-Subscribe", channels.join(","));
+    this.status(200);
+  }
+
+  async #ws(method: string, target: string, body: string | Buffer = Buffer.alloc(0)): Promise<Buffer> {
+    const r = await this.#app.call(method, target, Buffer.from(body));
+    if (Math.floor(r.status / 100) !== 2) throw new GraftError(`graft: websocket call: status ${r.status}: ${r.body.subarray(0, 512).toString().trim()}`);
+    return r.body;
+  }
+
+  async #publish(channel: string, data: string | Buffer, suffix: string): Promise<number> {
+    if (!channel) throw new GraftError("graft: empty channel name");
+    const reply = await this.#ws("POST", `/ws/publish/${encodeURIComponent(channel)}${suffix}`, data);
+    const n = parseInt(reply.toString().trim(), 10);
+    return Number.isNaN(n) ? 0 : n;
+  }
+
+  /** Sends a text message to every client of this executable in `channel`; resolves to how many it was sent to. Channels belong to the executable: no other can hear them. Call it from any request, or from a cron job. */
+  publish(channel: string, data: string | Buffer): Promise<number> {
+    return this.#publish(channel, data, "");
+  }
+  publishBinary(channel: string, data: string | Buffer): Promise<number> {
+    return this.#publish(channel, data, "?type=binary");
+  }
+  /** Puts a connected client in a channel. */
+  async wsSubscribe(conn: number, channel: string): Promise<void> {
+    await this.#ws("PUT", `/ws/subscribe/${Math.trunc(conn)}/${encodeURIComponent(channel)}`);
+  }
+  async wsUnsubscribe(conn: number, channel: string): Promise<void> {
+    await this.#ws("DELETE", `/ws/subscribe/${Math.trunc(conn)}/${encodeURIComponent(channel)}`);
+  }
+  /** Sends a text message to one client. */
+  async wsSend(conn: number, data: string | Buffer): Promise<void> {
+    await this.#ws("POST", `/ws/send/${Math.trunc(conn)}`, data);
+  }
+  /** Ends a client's connection with a close code (1000 normal; 4000-4999 are yours) and reason. */
+  async wsClose(conn: number, code = 1000, reason = ""): Promise<void> {
+    await this.#ws("DELETE", `/ws/conn/${Math.trunc(conn)}?code=${Math.trunc(code)}&reason=${encodeURIComponent(reason)}`);
+  }
+
+  result(): { status: number; headers: Headers; body: Buffer } {
+    return { status: this.#status, headers: this.#headers, body: this.#out };
+  }
+}
+
+/** Thrown by an onConnect handler to turn a WebSocket client away (403, with this text). */
+export class Refused extends Error {}
+
+type Handler = (c: Ctx) => void | Promise<void>;
+type Init = (cache: Cache) => void | Promise<void>;
+
+export class App {
+  readonly cache: Cache;
+  #router = new Router<Handler>();
+  #inits: Init[] = [];
+  #crons = new Map<string, { spec: string; fn: Handler }>();
+  #link = new Link();
+  #log: (line: string) => void;
+
+  constructor(opts: { log?: (line: string) => void } = {}) {
+    this.#log = opts.log ?? ((s) => console.error(s));
+    this.cache = new Cache(this.#link);
+  }
+
+  route(method: string, pattern: string, fn: Handler): void {
+    this.#router.add(method, pattern, fn);
+  }
+  get(pattern: string, fn: Handler): void {
+    this.route("GET", pattern, fn);
+  }
+  post(pattern: string, fn: Handler): void {
+    this.route("POST", pattern, fn);
+  }
+  put(pattern: string, fn: Handler): void {
+    this.route("PUT", pattern, fn);
+  }
+  delete(pattern: string, fn: Handler): void {
+    this.route("DELETE", pattern, fn);
+  }
+  patch(pattern: string, fn: Handler): void {
+    this.route("PATCH", pattern, fn);
+  }
+
+  /** A setup step: runs once, when graft-paas deploys the executable (the run started with --graft-init), in declaration order; never while serving. */
+  init(fn: Init): void {
+    this.#inits.push(fn);
+  }
+
+  /**
+   * Declares a cron job. `spec` is a typed Schedule (`daily(at(3))`), 5 cron fields (`"0 3 * * *"`) or words
+   * (`"daily at 3am"`), always UTC. graft-paas reads it (it refuses a job it cannot read or that would run more than hourly)
+   * and runs it by calling `POST /__cron/<key>`, which is the only way the job can be started.
+   */
+  cron(key: string, spec: Schedule | string, fn: Handler): void {
+    if (!CRON_KEY.test(key)) throw new Error(`graft: cron key ${JSON.stringify(key)} must be 1-64 characters from A-Z a-z 0-9 . _ -`);
+    const fields = String(spec).trim().split(/\s+/).filter(Boolean);
+    if (fields.length === 0) throw new Error("graft: cron spec is empty");
+    if (this.#crons.has(key)) throw new Error(`graft: cron key ${JSON.stringify(key)} registered twice`);
+    this.#crons.set(key, { spec: fields.join(" "), fn });
+  }
+
+  /**
+   * Serves the WebSocket clients of `path` (add `route WS <path> <process>` to graft-paas's config). `onConnect(c)` decides whether
+   * a client may join: return the channels to put it in, or throw `Refused(text)` to turn it away (403). `onMessage(c)` handles a
+   * message (`c.body`, `c.wsConn`): answer with `c.string(200, reply)` to reply to that client, or answer nothing. A status of 300
+   * or more ends the connection. `onClose(c)` is told a client has gone.
+   */
+  websocket(
+    path: string,
+    on: { onConnect?: (c: Ctx) => string[] | void | Promise<string[] | void>; onMessage?: Handler; onClose?: Handler },
+  ): void {
+    const refuse = (c: Ctx) => c.string(400, "this path is for websocket clients");
+    this.get(path, async (c) => {
+      if (!on.onConnect || c.header("X-Graft-WS") !== "connect") return refuse(c);
+      let channels: string[] | void;
+      try {
+        channels = await on.onConnect(c);
+      } catch (e) {
+        if (e instanceof Refused) return c.string(403, e.message);
+        throw e;
+      }
+      c.wsAccept(...(channels ?? []));
+    });
+    this.post(path, async (c) => {
+      if (!on.onMessage || c.header("X-Graft-WS") !== "message") return refuse(c);
+      await on.onMessage(c);
+    });
+    this.delete(path, async (c) => {
+      if (c.header("X-Graft-WS") !== "close") return refuse(c);
+      await on.onClose?.(c);
+      c.status(204);
+    });
+  }
+
+  /** A call to graft-paas over the pipe (cache, cron, websocket, service). */
+  call(method: string, target: string, body: Buffer = Buffer.alloc(0)): Promise<Reply> {
+    return this.#link.call(method, target, body);
+  }
+
+  service(name: string, method: string, path: string, body: string | Buffer = Buffer.alloc(0)): Promise<Reply> {
+    if (!SERVICE_NAME.test(name)) return Promise.reject(new Error(`graft: bad service name ${JSON.stringify(name)} (letters, digits, - and _)`));
+    if (!path.startsWith("/")) path = "/" + path;
+    return this.#link.call(method.toUpperCase(), `/service/${name}${path}`, Buffer.from(body));
+  }
+
+  /** The init run: the steps in order, then the cron registration (this SDK has no cron jobs, so it registers none). Null when it went well, else why not. */
+  async runInit(input: ByteReader, write: Write): Promise<string | null> {
+    this.#link.attach(input, write);
+    for (const [i, step] of this.#inits.entries()) {
+      try {
+        await step(this.cache);
+      } catch (e) {
+        return `graft: init step ${i + 1} failed: ${(e as Error).message}`;
+      }
+    }
+    try {
+      const lines = [...this.#crons.keys()].sort().map((k) => `${k} ${this.#crons.get(k)!.spec}\n`).join("");
+      const r = await this.#link.call("PUT", "/cron", Buffer.from(lines));
+      if (Math.floor(r.status / 100) !== 2) return `graft: register: status ${r.status}: ${r.body.toString().trim()}`;
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return null;
+  }
+
+  /** Serves requests from input to write, one at a time, each answered before the next is read. Null at a clean end, else why it stopped. */
+  async serve(input: ByteReader, write: Write, opts: { expected?: number; bootUs?: number } = {}): Promise<string | null> {
+    this.#link.attach(input, write);
+    let boot = opts.bootUs;
+    let answered = 0;
+    for (;;) {
+      let req: Request | null;
+      try {
+        req = await this.#link.readRequest();
+      } catch (e) {
+        return (e as Error).message; // the requests before it were already answered
+      }
+      if (req === null) return null;
+      const started = process.hrtime.bigint();
+      const { status, headers, body } = await this.#handle(req);
+      const extra: Headers = [...headers, ["X-Graft-Handler-Us", String((process.hrtime.bigint() - started) / 1000n)]];
+      const rid = req.header("X-Graft-Req");
+      if (rid !== null) extra.push(["X-Graft-Req", rid]); // graft-paas matches answers to requests by this id
+      if (boot !== undefined) extra.push(["X-Graft-Boot-Us", String(boot)]);
+      try {
+        await write(this.#render(status, extra, body));
+      } catch (e) {
+        return `cannot write an answer: ${(e as Error).message}`;
+      }
+      boot = undefined; // a process is started once: only its first answer reports the start
+      answered++;
+      if (opts.expected && answered >= opts.expected) return null; // everything this run was handed is answered
+    }
+  }
+
+  async #handle(req: Request): Promise<{ status: number; headers: Headers; body: Buffer }> {
+    const text = (status: number, msg: string) => ({ status, headers: [["Content-Type", "text/plain; charset=utf-8"]] as Headers, body: Buffer.from(msg) });
+    // A cron fire is graft-paas's own request, marked by a header it adds (and strips from outsiders).
+    const claimed = req.header("X-Graft-Cron");
+    if (req.path.startsWith("/__cron/") && claimed !== null) {
+      const key = req.path.slice("/__cron/".length);
+      const job = this.#crons.get(key);
+      if (!job || claimed !== key) return text(404, "not found");
+      const ctx = new Ctx(req, {}, this);
+      try {
+        await job.fn(ctx);
+      } catch (e) {
+        if (e instanceof HttpError) return text(e.status, e.message);
+        this.#log(`graft: cron job ${key} failed: ${(e as Error).stack ?? e}`);
+        return text(500, "internal error");
+      }
+      return ctx.result();
+    }
+    const m = this.#router.lookup(req.method, req.path);
+    if ("status" in m) return text(m.status, m.status === 404 ? "not found" : "method not allowed");
+    const ctx = new Ctx(req, m.params, this);
+    try {
+      await m.fn(ctx);
+    } catch (e) {
+      if (e instanceof HttpError) return text(e.status, e.message);
+      this.#log(`graft: handler for ${req.method} ${req.path} failed: ${(e as Error).stack ?? e}`); // the cause is for the operator, not the client
+      return text(500, "internal error");
+    }
+    return ctx.result();
+  }
+
+  /** The bytes of one answer. graft-paas's parser stops at a response bigger than its limits, which would fail every answer after it, so those become a 500 here. */
+  #render(status: number, headers: Headers, body: Buffer): Buffer {
+    const text500 = (msg: string) => encodeResponse(500, [["Content-Type", "text/plain; charset=utf-8"]], Buffer.from(msg));
+    let data: Buffer;
+    try {
+      data = encodeResponse(status, headers, body);
+    } catch (e) {
+      this.#log(String((e as Error).message));
+      return text500("internal error");
+    }
+    if (body.length > MAX_BODY_BYTES || data.indexOf("\r\n\r\n") > MAX_HEADER_BYTES) {
+      this.#log("graft: response too large; answering 500 instead");
+      return text500("response too large");
+    }
+    return data;
+  }
+
+  /** The executable's main: the process entry point. `--graft-init` runs setup, anything else serves the batch on stdin to stdout. Never returns. */
+  async run(argv: string[] = process.argv.slice(2), env: NodeJS.ProcessEnv = process.env): Promise<never> {
+    // stdout belongs to the protocol: a stray console.log must not corrupt it
+    const protocolOut = process.stdout.write.bind(process.stdout) as (b: Buffer, cb: (e?: Error | null) => void) => boolean;
+    process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+    const input = new ByteReader();
+    process.stdin.on("data", (b: Buffer) => input.push(b));
+    process.stdin.on("end", () => input.end());
+    process.stdin.on("error", () => input.end());
+    const write: Write = (b) => new Promise((resolve, reject) => protocolOut(b, (e) => (e ? reject(e) : resolve())));
+    let problem: string | null;
+    if (argv.includes("--graft-init")) {
+      problem = await this.runInit(input, write);
+    } else {
+      const spawned = BigInt(/^\d+$/.test(env.GRAFT_SPAWN_UNIX_NANOS ?? "") ? env.GRAFT_SPAWN_UNIX_NANOS! : 0);
+      const bootUs = spawned > 0n && IMPORTED_NS >= spawned ? Number((IMPORTED_NS - spawned) / 1000n) : undefined;
+      const batch = argv.find((a) => a.startsWith("--graft-batch="));
+      const expected = batch ? Math.max(0, parseInt(batch.split("=")[1], 10) || 0) : 0;
+      problem = await this.serve(input, write, { expected, bootUs });
+    }
+    if (problem) console.error(`graft: ${problem}`);
+    process.exit(problem ? 1 : 0);
+  }
+}

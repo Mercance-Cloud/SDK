@@ -1,0 +1,9 @@
+/target/
+node_modules/
+node/dist/
+__pycache__/
+*.pyc
+*.exe
+examples/services/bin/
+*.log
+.env

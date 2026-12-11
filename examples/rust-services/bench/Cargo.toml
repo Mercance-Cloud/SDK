@@ -1,0 +1,11 @@
+[package]
+name = "bench-rs"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "bench-rs"
+path = "src/main.rs"
+
+[dependencies]
+graft = { path = "../../../rust" }
