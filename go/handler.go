@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // HandlerFunc is a controller, written the way api.Handle controllers are.
@@ -27,10 +28,20 @@ type Handler struct {
 	status int
 	header http.Header
 	out    []byte
+	// now is the clock handlers see (App.clock); nil means the real one.
+	now func() time.Time
 }
 
 func newHandler(req *http.Request, body []byte, params map[string]string, pattern string, cache *Cache) *Handler {
 	return &Handler{Cache: cache, req: req, body: body, params: params, pattern: pattern, header: http.Header{}}
+}
+
+// Now is the current time. Use it instead of time.Now() in a handler so that a test can set and advance it.
+func (h *Handler) Now() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+	return time.Now()
 }
 
 func (h *Handler) Method() string       { return h.req.Method }

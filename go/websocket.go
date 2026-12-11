@@ -28,7 +28,8 @@ type WebSocket struct {
 // WebSocket serves the WebSocket clients of path.
 func (a *App) WebSocket(path string, ws WebSocket) {
 	refuse := func(h *Handler) { h.String(400, "this path is for websocket clients") }
-	a.GET(path, func(h *Handler) {
+	a.declare("WS", enginePattern(path))
+	a.router.add("GET", path, func(h *Handler) {
 		if h.GetHeader("X-Graft-WS") != "connect" || ws.Connect == nil {
 			refuse(h)
 			return
@@ -40,14 +41,14 @@ func (a *App) WebSocket(path string, ws WebSocket) {
 		}
 		h.WSAccept(channels...)
 	})
-	a.POST(path, func(h *Handler) {
+	a.router.add("POST", path, func(h *Handler) {
 		if h.GetHeader("X-Graft-WS") != "message" || ws.Message == nil {
 			refuse(h)
 			return
 		}
 		ws.Message(h)
 	})
-	a.DELETE(path, func(h *Handler) {
+	a.router.add("DELETE", path, func(h *Handler) {
 		if h.GetHeader("X-Graft-WS") != "close" {
 			refuse(h)
 			return

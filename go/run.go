@@ -29,6 +29,15 @@ func claimStdout() *os.File {
 func (a *App) run(args []string, getenv func(string) string, in io.Reader, out io.Writer, errOut io.Writer) int {
 	entered := time.Now()
 	for _, arg := range args {
+		if arg == "--graft-manifest" {
+			if err := a.printManifest(out); err != nil {
+				fmt.Fprintln(errOut, err)
+				return 1
+			}
+			return 0
+		}
+	}
+	for _, arg := range args {
 		if arg == "--graft-init" {
 			if err := a.runInit(in, out); err != nil {
 				fmt.Fprintln(errOut, err)

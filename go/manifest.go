@@ -1,0 +1,112 @@
+package graft
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// The manifest is the one description of an app that the platform reads: which routes it serves and which
+// cross-origin callers it allows. It is built from what the code registers, so it cannot drift from the code.
+// `<executable> --graft-manifest` prints it as one JSON document and exits without serving.
+
+// Cors is one CORS rule. Origins are exact ("https://app.example.com"), a wildcard subdomain
+// ("https://*.example.com"), "null" or "*". There are no regular expressions. Methods default to GET, HEAD and
+// POST. Credentials cannot be combined with the origin "*". graft-engine enforces the rules before it starts
+// your executable: it answers preflights itself and refuses other origins with 403.
+type Cors struct {
+	Origins     []string `json:"origins"`
+	Methods     []string `json:"methods,omitempty"`
+	Headers     []string `json:"headers,omitempty"`
+	Expose      []string `json:"expose,omitempty"`
+	Credentials bool     `json:"credentials,omitempty"`
+	// MaxAge is how many seconds a browser may remember a preflight (at most 86400).
+	MaxAge int `json:"max_age,omitempty"`
+}
+
+// CorsPathRule is a Cors rule for the paths one engine pattern covers.
+type CorsPathRule struct {
+	Path string `json:"path"`
+	Cors
+}
+
+type ManifestRoute struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+}
+
+type ManifestCors struct {
+	Default *Cors          `json:"default,omitempty"`
+	Paths   []CorsPathRule `json:"paths,omitempty"`
+}
+
+type Manifest struct {
+	GraftManifest int             `json:"graft_manifest"`
+	SDK           string          `json:"sdk"`
+	Routes        []ManifestRoute `json:"routes"`
+	Cors          *ManifestCors   `json:"cors,omitempty"`
+}
+
+// enginePattern is the route graft-engine can serve for one of this SDK's patterns: an exact path, or `prefix/*`.
+// A pattern with a parameter or a wildcard ("/users/:id", "/files/*path") becomes the prefix before its first one
+// ("/users/*"); the app still routes finely inside it.
+func enginePattern(p string) string {
+	segs := splitPath(p)
+	for i, s := range segs {
+		if strings.HasPrefix(s, ":") || strings.HasPrefix(s, "*") {
+			return "/" + strings.Join(segs[:i], "/") + "/*"
+		}
+	}
+	return "/" + strings.Join(segs, "/")
+}
+
+func (a *App) declare(method, path string) {
+	key := method + " " + path
+	if a.declared == nil {
+		a.declared = map[string]bool{}
+	}
+	if a.declared[key] {
+		return
+	}
+	a.declared[key] = true
+	a.routeDecls = append(a.routeDecls, ManifestRoute{Method: method, Path: path})
+}
+
+// Cors sets the rule for every path that has no rule of its own. Call it once.
+func (a *App) Cors(c Cors) {
+	if a.cors != nil {
+		panic("graft: Cors: the app's cors rule is set twice")
+	}
+	a.cors = &c
+}
+
+// CorsPath sets the rule for the paths of one route pattern (it is translated the way routes are: "/public/*rest"
+// covers "/public/*"). A path has at most one rule.
+func (a *App) CorsPath(pattern string, c Cors) {
+	path := enginePattern(pattern)
+	for _, r := range a.corsPaths {
+		if r.Path == path {
+			panic(fmt.Sprintf("graft: CorsPath: %q already has a cors rule", path))
+		}
+	}
+	a.corsPaths = append(a.corsPaths, CorsPathRule{Path: path, Cors: c})
+}
+
+// Manifest is what `--graft-manifest` prints.
+func (a *App) Manifest() Manifest {
+	m := Manifest{GraftManifest: 1, SDK: "go", Routes: append([]ManifestRoute{}, a.routeDecls...)}
+	if a.cors != nil || len(a.corsPaths) > 0 {
+		m.Cors = &ManifestCors{Default: a.cors, Paths: append([]CorsPathRule(nil), a.corsPaths...)}
+	}
+	return m
+}
+
+func (a *App) printManifest(out io.Writer) error {
+	b, err := json.Marshal(a.Manifest())
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(append(b, '\n'))
+	return err
+}

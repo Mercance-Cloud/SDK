@@ -32,6 +32,13 @@ type App struct {
 	inits     []func(cache *Cache) error
 	// bootMicros is how long it took from graft-engine asking for this process to the
 	// start of Run (-1 when graft-engine did not say when it asked).
+	// routeDecls is what the manifest reports: the routes in the form graft-engine can serve.
+	routeDecls []ManifestRoute
+	declared   map[string]bool
+	cors       *Cors
+	corsPaths  []CorsPathRule
+	// clock is the time handlers see (Handler.Now); tests replace it.
+	clock      func() time.Time
 	bootMicros int64
 }
 
@@ -42,7 +49,16 @@ func New() *App {
 
 // Handle registers fn for method and pattern ("/users/:id", "/files/*path").
 func (a *App) Handle(method, pattern string, fn HandlerFunc) {
-	a.router.add(strings.ToUpper(method), pattern, fn)
+	method = strings.ToUpper(method)
+	a.router.add(method, pattern, fn)
+	a.declare(method, enginePattern(pattern))
+}
+
+func (a *App) now() time.Time {
+	if a.clock != nil {
+		return a.clock()
+	}
+	return time.Now()
 }
 
 func (a *App) GET(pattern string, fn HandlerFunc)    { a.Handle("GET", pattern, fn) }
@@ -205,6 +221,7 @@ func (a *App) dispatch(req *http.Request, body []byte) (res *result) {
 			return textResult(404, "not found")
 		}
 		h := newHandler(req, body, nil, "/__cron/"+key, a.cache)
+		h.now = a.now
 		job.fn(h)
 		return h.result()
 	}
@@ -216,6 +233,7 @@ func (a *App) dispatch(req *http.Request, body []byte) (res *result) {
 		return textResult(405, "method not allowed")
 	}
 	h := newHandler(req, body, params, pattern, a.cache)
+	h.now = a.now
 	fn(h)
 	return h.result()
 }
