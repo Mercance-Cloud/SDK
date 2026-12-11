@@ -107,6 +107,12 @@ cron jobs you can run by key, stubbed service calls, and `manifest()`. Go: `app.
 `app.test()`; Node: `app.test()`. CORS decisions are not reimplemented in each SDK: `cors/` is a copy of the engine's
 rules (keep it in step by hand, like `http-parser/`), and the CLI judges your policy with it.
 
+## Calling another account's service
+
+A service name may be `account@service`: the call goes to that account's service, and succeeds only when both accounts
+are in a group the platform put them in and the other side has made that service available to it. Anything else is
+refused with the same answer, whatever the reason. The other service sees who called in `X-Graft-Caller`.
+
 ## WebSockets
 
 The connections live in graft-engine (an executable is short-lived, a socket is not). The executable decides who may
