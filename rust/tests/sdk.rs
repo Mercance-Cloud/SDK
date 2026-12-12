@@ -1,3 +1,4 @@
+use graft::http_parser;
 use graft::{App, Ctx};
 use http_parser::{read_response, Request, Response};
 use std::io::{BufReader, Cursor, Write};
@@ -779,7 +780,7 @@ fn http_mode_serves_registered_routes_and_manifest_still_prints() {
     let app2 = app.clone();
     let handle = std::thread::spawn(move || {
         let mut w = out2.lock().unwrap();
-        app2.run_http_with(&[], &|_| None, BufReader::new(read_half), &mut *w, &mut io::sink(), listener)
+        app2.run_http_with(&[], &|_| None, BufReader::new(read_half), &mut *w, &mut std::io::sink(), listener)
     });
     let mut s = std::net::TcpStream::connect(addr).unwrap();
     s.write_all(b"GET /hello/world HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n").unwrap();
@@ -790,7 +791,9 @@ fn http_mode_serves_registered_routes_and_manifest_still_prints() {
     drop(write_half);
     assert_eq!(handle.join().unwrap(), 0);
     // The manifest still prints (and still carries the declared egress).
-    let o = under_graft_engine(&app, &["--graft-manifest"], Vec::new(), 200, "", 0);
-    assert_eq!(o.code, 0, "{}", o.err);
-    assert!(String::from_utf8_lossy(&o.out).contains(r#""egress":["api.example.com"]"#), "{}", String::from_utf8_lossy(&o.out));
+    let mut outv: Vec<u8> = Vec::new();
+    let code = app.run_with(&["--graft-manifest".to_string()], &|_| None, Cursor::new(Vec::new()), &mut outv, &mut std::io::sink());
+    assert_eq!(code, 0);
+    let text = String::from_utf8_lossy(&outv).to_string();
+    assert!(text.contains(r#""egress":["api.example.com"]"#), "{text}");
 }

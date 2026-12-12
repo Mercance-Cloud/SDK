@@ -19,7 +19,7 @@
 use crate::cache::Cache;
 use crate::router::percent_decode;
 use crate::App;
-use http_parser::Request;
+use crate::http_parser::Request;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};

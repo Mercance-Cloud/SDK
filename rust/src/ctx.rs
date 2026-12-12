@@ -1,6 +1,6 @@
 use crate::cache::Cache;
 use crate::router::percent_decode;
-use http_parser::{Request, Response};
+use crate::http_parser::{Request, Response};
 
 /// What a handler sees: the request, the route's parameters, the cache, and the
 /// response it is building. The request is an ordinary HTTP request.

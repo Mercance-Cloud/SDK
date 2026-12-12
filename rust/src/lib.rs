@@ -23,6 +23,9 @@
 
 mod cache;
 mod ctx;
+/// The HTTP/1.1 wire parser this SDK speaks over the pipes (vendored module, so the SDK
+/// crate is self-contained).
+pub mod http_parser;
 mod link;
 mod manifest;
 mod router;
@@ -37,7 +40,7 @@ pub use testkit::{ServiceCall, TestClient, TestRequest, TestResponse};
 pub use schedule::{Month, Schedule, Weekday};
 pub use websocket::WebSocket;
 
-use http_parser::{read_message, Message, Request, Response, MAX_BODY_BYTES, MAX_HEADER_BYTES};
+use crate::http_parser::{read_message, Message, Request, Response, MAX_BODY_BYTES, MAX_HEADER_BYTES};
 use link::{Event, Link};
 use router::{match_segs, parse_pattern, split_path, Seg};
 use std::collections::HashMap;
@@ -46,7 +49,7 @@ use std::net::{TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 type HandlerFn = Arc<dyn Fn(&mut Ctx) + Send + Sync>;
 type InitFn = Box<dyn Fn(&Cache) -> Result<(), String> + Send + Sync>;
@@ -370,8 +373,8 @@ impl App {
     /// as in `run`; otherwise the same routes serve over HTTP on `$PORT` (8080 when unset)
     /// while the pipe link stays alive in the background for cache, cron and service calls.
     pub fn run_http(&self) -> ! {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
+        // The plain Stdout handle (not the lock): the writer thread owns it while serving.
+        let mut out = io::stdout();
         let mut err = io::stderr();
         let args: Vec<String> = std::env::args().skip(1).collect();
         let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
@@ -388,7 +391,7 @@ impl App {
     }
 
     /// `run_http` with its environment and socket spelled out, so it can be tested.
-    pub fn run_http_with<R: BufRead + Send + 'static, W: Write, E: Write>(
+    pub fn run_http_with<R: BufRead + Send + 'static, W: Write + Send, E: Write>(
         &self,
         args: &[String],
         env: &dyn Fn(&str) -> Option<String>,
@@ -432,11 +435,11 @@ impl App {
     /// Serves this app over HTTP on `listener` while the pipe link runs in the background:
     /// stdin requests (cron fires) are dispatched and answered on stdout exactly as in pipe
     /// mode, and handlers' cache/service calls travel over the same pipes.
-    pub fn serve_http<R: BufRead + Send + 'static, W: Write>(&self, listener: TcpListener, input: R, out: &mut W) -> io::Result<()> {
+    pub fn serve_http<R: BufRead + Send + 'static, W: Write + Send>(&self, listener: TcpListener, input: R, out: &mut W) -> io::Result<()> {
         self.serve_http_with(listener, input, out, &Cache::unconfigured(), None)
     }
 
-    fn serve_http_with<R: BufRead + Send + 'static, W: Write>(
+    fn serve_http_with<R: BufRead + Send + 'static, W: Write + Send>(
         &self,
         listener: TcpListener,
         input: R,
@@ -486,12 +489,9 @@ impl App {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let app = self;
-                        let spawned = scope.spawn(move || {
+                        scope.spawn(move || {
                             handle_tcp_conn(stream, move |req| app.dispatch(req, cache, boot_us));
                         });
-                        if spawned.is_err() {
-                            break Err(io::Error::new(io::ErrorKind::Other, "could not start a connection thread"));
-                        }
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(5));

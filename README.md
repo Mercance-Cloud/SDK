@@ -10,8 +10,10 @@ cron jobs, WebSockets.
 | `go/` | Go | `graft-go` |
 | `rust/` | Rust | `graft` |
 | `python/` | Python 3 (standard library only, single-threaded) | `graft` |
-| `http-parser/` | Rust (the HTTP/1.1 parser the Rust SDK uses) | `http-parser` |
 | `node/` | Node 22+ / TypeScript (no runtime dependencies) | `graft` |
+
+Each language folder is self-contained: the Rust SDK carries its HTTP/1.1 parser as a module (`rust/src/http_parser.rs`),
+and no SDK folder depends on a sibling repo. (The CLI vendors its own parser/CORS crates under `crates/`.)
 
 `examples/` holds small services in Go, Rust and Python, and `examples/graft.conf`, a sample config for the
 graft-engine router that runs them.
@@ -104,8 +106,8 @@ Node); the engine enforces it before it starts the program.
 Each SDK has a test client that needs no engine: it calls your handlers in process, with an injected clock
 (`SetNow`/`Advance`; use `Now()` in handlers), an in-memory cache whose time to live follows that clock, init steps and
 cron jobs you can run by key, stubbed service calls, and `manifest()`. Go: `app.Test()`; Rust: `app.test()`; Python:
-`app.test()`; Node: `app.test()`. CORS decisions are not reimplemented in each SDK: `cors/` is a copy of the engine's
-rules (keep it in step by hand, like `http-parser/`), and the CLI judges your policy with it.
+`app.test()`; Node: `app.test()`. CORS decisions are not reimplemented in each SDK: the engine decides them
+from the manifest's policy, and the CLI judges your policy locally with its own vendored copy of the engine's rules.
 
 ## Calling another account's service
 

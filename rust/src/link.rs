@@ -3,7 +3,7 @@
 //! carries an `X-Graft-Call` id; graft-engine answers on stdin with a response repeating the id.
 //! Because it needs no network, the executable can be started with none.
 
-use http_parser::{read_message, Message, Request, Response};
+use crate::http_parser::{read_message, Message, Request, Response};
 use std::collections::HashMap;
 use std::io::BufRead;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
