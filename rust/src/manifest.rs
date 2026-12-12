@@ -76,6 +76,8 @@ pub struct Manifest {
     pub cors_default: Option<Cors>,
     /// (engine pattern, rule)
     pub cors_paths: Vec<(String, Cors)>,
+    /// External DNS names this program contacts, declared in code via `egress`.
+    pub egress: Vec<String>,
 }
 
 impl Manifest {
@@ -103,6 +105,9 @@ impl Manifest {
                 parts.push(format!("\"paths\":[{}]", paths.join(",")));
             }
             s.push_str(&format!(",\"cors\":{{{}}}", parts.join(",")));
+        }
+        if !self.egress.is_empty() {
+            s.push_str(&format!(",\"egress\":[{}]", self.egress.iter().map(|h| json_str(h)).collect::<Vec<_>>().join(",")));
         }
         s.push('}');
         s
@@ -154,9 +159,21 @@ impl App {
         self.cors_paths.push((path, rule));
     }
 
+    /// Declares the external DNS names this program will contact (e.g. `"api.example.com"`).
+    /// The manifest reports them and graft-engine confines this program's DNS to exactly these
+    /// names: anything else does not resolve. The program makes those calls itself, directly —
+    /// graft-engine only enforces the DNS.
+    pub fn egress(&mut self, hosts: &[&str]) {
+        for h in hosts {
+            if !self.egress_hosts.iter().any(|x| x == h) {
+                self.egress_hosts.push(h.to_string());
+            }
+        }
+    }
+
     /// What `--graft-manifest` prints.
     pub fn manifest(&self) -> Manifest {
-        Manifest { routes: self.decls.clone(), cors_default: self.cors_default.clone(), cors_paths: self.cors_paths.clone() }
+        Manifest { routes: self.decls.clone(), cors_default: self.cors_default.clone(), cors_paths: self.cors_paths.clone(), egress: self.egress_hosts.clone() }
     }
 
     pub(crate) fn declare(&mut self, method: &str, path: String) {

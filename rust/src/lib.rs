@@ -73,6 +73,8 @@ pub struct App {
     decls: Vec<ManifestRoute>,
     cors_default: Option<Cors>,
     cors_paths: Vec<(String, Cors)>,
+    /// External DNS names declared in code, reported in the manifest.
+    egress_hosts: Vec<String>,
 }
 
 impl App {

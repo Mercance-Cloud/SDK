@@ -37,6 +37,8 @@ type App struct {
 	declared   map[string]bool
 	cors       *Cors
 	corsPaths  []CorsPathRule
+	// egressHosts is what the manifest reports as declared external DNS names this program contacts.
+	egressHosts []string
 	// clock is the time handlers see (Handler.Now); tests replace it.
 	clock      func() time.Time
 	bootMicros int64

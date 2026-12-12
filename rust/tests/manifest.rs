@@ -91,3 +91,13 @@ fn run_with_graft_manifest_prints_the_report_and_does_not_serve() {
     assert!(text.contains(r#""path":"/users/*""#) && text.contains("https://app.example.com"), "{text}");
     assert!(!text.contains("HTTP/1.1"), "the request on stdin was served: {text}");
 }
+
+#[test]
+fn manifest_carries_declared_egress_hosts() {
+    let mut a = App::new();
+    a.egress(&["api.example.com", "cdn.example.com", "api.example.com"]);
+    let m = a.manifest();
+    assert_eq!(m.egress, vec!["api.example.com".to_string(), "cdn.example.com".to_string()]);
+    let text = m.to_json();
+    assert!(text.contains(r#""egress":["api.example.com","cdn.example.com"]"#), "{text}");
+}

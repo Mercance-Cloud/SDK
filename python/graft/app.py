@@ -42,6 +42,7 @@ class App:
         self._decls = []  # what the manifest reports: (method, engine path)
         self._cors = None
         self._cors_paths = []
+        self._egress = []  # external DNS names declared in code, reported in the manifest
 
     # -- routes ----------------------------------------------------------------------------
     def route(self, method, pattern, fn=None):
@@ -125,9 +126,20 @@ class App:
             raise ValueError(f"graft: cors_path: {path!r} already has a cors rule")
         self._cors_paths.append((path, rule))
 
+    def egress(self, hosts):
+        """Declares the external DNS names this program will contact (e.g. ["api.example.com"]).
+        The manifest reports them and graft-engine confines this program's DNS to exactly these
+        names: anything else does not resolve. The program makes those calls itself, directly —
+        graft-engine only enforces the DNS."""
+        for h in hosts:
+            if h not in self._egress:
+                self._egress.append(h)
+
     def manifest(self):
         """What --graft-manifest prints: the routes in the form graft-engine can serve, and the CORS rules."""
         m = {"graft_manifest": 1, "sdk": "python", "routes": [{"method": mth, "path": p} for mth, p in self._decls]}
+        if self._egress:
+            m["egress"] = list(self._egress)
         if self._cors is not None or self._cors_paths:
             cors = {}
             if self._cors is not None:

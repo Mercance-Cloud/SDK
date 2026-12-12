@@ -76,5 +76,13 @@ class ManifestTest(unittest.TestCase):
         self.assertNotIn("HTTP/1.1", text)
 
 
+class TestManifestEgress(unittest.TestCase):
+    def test_declared_egress_hosts_are_in_the_report(self):
+        app = graft.App()
+        app.egress(["api.example.com", "cdn.example.com", "api.example.com"])
+        m = app.manifest()
+        self.assertEqual(m["egress"], ["api.example.com", "cdn.example.com"])
+
+
 if __name__ == "__main__":
     unittest.main()

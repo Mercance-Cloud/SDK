@@ -20,8 +20,7 @@ test("patterns become what the engine can route", () => {
   assert.equal(routes(a), "GET /, GET /health, GET /users/*, POST /users/*, GET /files/*, DELETE /a/*");
 });
 
-test("websocket paths are ws routes and their internal routes are not listed", () => {
-  const a = quiet();
+test("websocket paths are ws routes and their internal routes are not listed", () => {  const a = quiet();
   a.get("/ping", noop);
   a.websocket("/chat", { onConnect: () => [] });
   assert.equal(routes(a), "GET /ping, WS /chat");
@@ -70,4 +69,10 @@ test("as a process: --graft-manifest prints the report on one line and does not 
   assert.deepEqual(m.routes, [{ method: "GET", path: "/users/*" }]);
   assert.deepEqual(m.cors.default, { origins: ["https://app.example.com"], methods: ["GET"] });
   assert.doesNotMatch(text, /HTTP\/1\.1/);
+});
+
+test("declared egress hosts are in the report", () => {
+  const a = quiet();
+  a.egress(["api.example.com", "cdn.example.com", "api.example.com"]);
+  assert.deepEqual(a.manifest().egress, ["api.example.com", "cdn.example.com"]);
 });

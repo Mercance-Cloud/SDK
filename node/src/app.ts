@@ -214,6 +214,7 @@ export class App {
   #decls: { method: string; path: string }[] = [];
   #cors: Cors | null = null;
   #corsPaths: [string, Cors][] = [];
+  #egress: string[] = [];
 
   constructor(opts: { log?: (line: string) => void } = {}) {
     this.#log = opts.log ?? ((s) => console.error(s));
@@ -247,9 +248,18 @@ export class App {
     this.#corsPaths.push([path, rule]);
   }
 
+  /** Declares the external DNS names this program will contact (e.g. "api.example.com").
+   *  The manifest reports them and graft-engine confines this program's DNS to exactly these
+   *  names: anything else does not resolve. The program makes those calls itself, directly —
+   *  graft-engine only enforces the DNS. */
+  egress(hosts: string[]): void {
+    for (const h of hosts) if (!this.#egress.includes(h)) this.#egress.push(h);
+  }
+
   /** What `--graft-manifest` prints: the routes in the form graft-engine can serve, and the CORS rules. */
   manifest(): Manifest {
     const m: Manifest = { graft_manifest: 1, sdk: "node", routes: this.#decls.map((d) => ({ ...d })) };
+    if (this.#egress.length > 0) m.egress = [...this.#egress];
     if (this.#cors !== null || this.#corsPaths.length > 0) {
       m.cors = {};
       if (this.#cors !== null) m.cors.default = corsJson(this.#cors);

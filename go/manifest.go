@@ -46,6 +46,28 @@ type Manifest struct {
 	SDK           string          `json:"sdk"`
 	Routes        []ManifestRoute `json:"routes"`
 	Cors          *ManifestCors   `json:"cors,omitempty"`
+	// Egress is the external DNS names this program contacts (declared in code via Egress).
+	// The platform confines this program's DNS resolution to exactly these names.
+	Egress []string `json:"egress,omitempty"`
+}
+
+// Egress declares the external DNS names this program will contact (e.g. "api.example.com").
+// The manifest reports them and graft-engine confines this program's DNS to exactly these
+// names: anything else does not resolve. Declare every host the program calls; the program
+// makes those calls itself, directly — graft-engine only enforces the DNS.
+func (a *App) Egress(hosts ...string) {
+	for _, h := range hosts {
+		found := false
+		for _, existing := range a.egressHosts {
+			if existing == h {
+				found = true
+				break
+			}
+		}
+		if !found {
+			a.egressHosts = append(a.egressHosts, h)
+		}
+	}
 }
 
 // enginePattern is the route graft-engine can serve for one of this SDK's patterns: an exact path, or `prefix/*`.
@@ -95,7 +117,7 @@ func (a *App) CorsPath(pattern string, c Cors) {
 
 // Manifest is what `--graft-manifest` prints.
 func (a *App) Manifest() Manifest {
-	m := Manifest{GraftManifest: 1, SDK: "go", Routes: append([]ManifestRoute{}, a.routeDecls...)}
+	m := Manifest{GraftManifest: 1, SDK: "go", Routes: append([]ManifestRoute{}, a.routeDecls...), Egress: append([]string{}, a.egressHosts...)}
 	if a.cors != nil || len(a.corsPaths) > 0 {
 		m.Cors = &ManifestCors{Default: a.cors, Paths: append([]CorsPathRule(nil), a.corsPaths...)}
 	}

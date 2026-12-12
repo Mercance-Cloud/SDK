@@ -37,6 +37,8 @@ export interface Manifest {
   sdk: "node";
   routes: ManifestRoute[];
   cors?: { default?: CorsRuleJson; paths?: (CorsRuleJson & { path: string })[] };
+  /** External DNS names this program contacts, declared in code via `egress`. */
+  egress?: string[];
 }
 
 export function corsJson(c: Cors): CorsRuleJson {

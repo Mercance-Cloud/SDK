@@ -109,3 +109,16 @@ func TestRunWithGraftManifestPrintsTheReportAndDoesNotServe(t *testing.T) {
 		t.Fatalf("the request on stdin was served: %s", out.String())
 	}
 }
+
+func TestManifestCarriesDeclaredEgressHosts(t *testing.T) {
+	a := New()
+	a.Egress("api.example.com", "cdn.example.com", "api.example.com")
+	m := a.Manifest()
+	if len(m.Egress) != 2 || m.Egress[0] != "api.example.com" || m.Egress[1] != "cdn.example.com" {
+		t.Fatalf("egress = %v", m.Egress)
+	}
+	b, _ := json.Marshal(m)
+	if !strings.Contains(string(b), `"egress":["api.example.com","cdn.example.com"]`) {
+		t.Fatalf("manifest json = %s", b)
+	}
+}
