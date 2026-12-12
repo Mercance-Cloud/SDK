@@ -206,3 +206,16 @@ fn read_message_reports_garbage() {
     let mut r = BufReader::new(&b"\x01\x02 nonsense\r\n\r\n"[..]);
     assert!(read_message(&mut r).is_err());
 }
+
+#[test]
+fn a_caller_may_allow_a_larger_body_than_the_default() {
+    let body = vec![b'x'; 11 * 1024 * 1024];
+    let mut wire = format!("PUT /f HTTP/1.1\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+    wire.extend_from_slice(&body);
+    // the default stays what it was
+    assert!(matches!(read_request(&mut Cursor::new(wire.clone())).unwrap_err(), ParseError::BodyTooLarge));
+    let r = read_request_limited(&mut Cursor::new(wire.clone()), 20 * 1024 * 1024).unwrap().unwrap();
+    assert_eq!(r.body.len(), body.len());
+    // and the caller's own limit is a limit
+    assert!(matches!(read_request_limited(&mut Cursor::new(wire), 5 * 1024 * 1024).unwrap_err(), ParseError::BodyTooLarge));
+}

@@ -265,7 +265,7 @@ fn read_head<R: BufRead>(
     Ok(Some((first, headers)))
 }
 
-fn read_body<R: BufRead>(r: &mut R, headers: &[(String, String)]) -> Result<Vec<u8>, ParseError> {
+fn read_body<R: BufRead>(r: &mut R, headers: &[(String, String)], max_body: usize) -> Result<Vec<u8>, ParseError> {
     // Go's reader refuses any Transfer-Encoding on a request except chunked, and
     // chunked bodies are not forwarded, so none is accepted.
     if find(headers, "transfer-encoding").is_some() {
@@ -281,7 +281,7 @@ fn read_body<R: BufRead>(r: &mut R, headers: &[(String, String)]) -> Result<Vec<
             .map_err(|_| ParseError::Malformed(format!("bad Content-Length: {v}")))?,
         Some(v) => return Err(ParseError::Malformed(format!("bad Content-Length: {v}"))),
     };
-    if len > MAX_BODY_BYTES {
+    if len > max_body {
         return Err(ParseError::BodyTooLarge);
     }
     // Read what actually arrives instead of allocating `len` up front, so a
@@ -295,6 +295,12 @@ fn read_body<R: BufRead>(r: &mut R, headers: &[(String, String)]) -> Result<Vec<
 }
 
 pub fn read_request<R: BufRead>(r: &mut R) -> Result<Option<Request>, ParseError> {
+    read_request_limited(r, MAX_BODY_BYTES)
+}
+
+/// The same, for a reader that expects bodies larger than the default: a channel between programs of one operator that
+/// carries whole files, say. The limit is still a limit: a longer body is refused (413) without being read.
+pub fn read_request_limited<R: BufRead>(r: &mut R, max_body: usize) -> Result<Option<Request>, ParseError> {
     let (first, headers) = match read_head(r)? {
         Some(h) => h,
         None => return Ok(None),
@@ -316,7 +322,7 @@ pub fn read_request<R: BufRead>(r: &mut R) -> Result<Option<Request>, ParseError
     if count(&headers, "host") > 1 {
         return Err(ParseError::Malformed("more than one Host header".into()));
     }
-    let body = read_body(r, &headers)?;
+    let body = read_body(r, &headers, max_body)?;
     Ok(Some(Request {
         method: method.to_string(),
         target: target.to_string(),
@@ -339,7 +345,7 @@ pub fn read_response<R: BufRead>(r: &mut R) -> Result<Option<Response>, ParseErr
         Some(s) if version.starts_with("HTTP/1.") => s,
         _ => return Err(ParseError::Malformed(format!("bad status line: {first}"))),
     };
-    let body = read_body(r, &headers)?;
+    let body = read_body(r, &headers, MAX_BODY_BYTES)?;
     Ok(Some(Response {
         status,
         reason: reason.to_string(),
