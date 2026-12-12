@@ -760,3 +760,37 @@ mod typed_schedules {
         assert_eq!(o.calls[0].body.as_str(), "nightly 0 3 * * *\nraw 0 4 * * *\n");
     }
 }
+
+#[test]
+fn http_mode_serves_registered_routes_and_manifest_still_prints() {
+    use std::io::Read as _;
+    let mut app = App::new();
+    app.get("/hello/:name", |c: &mut Ctx| {
+        let n = c.param("name").to_string();
+        c.string(200, &format!("hello {n}"));
+    });
+    app.egress(&["api.example.com"]);
+    let app = Arc::new(app);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (read_half, write_half) = std::io::pipe().unwrap();
+    let out = Arc::new(Mutex::new(Vec::new()));
+    let out2 = out.clone();
+    let app2 = app.clone();
+    let handle = std::thread::spawn(move || {
+        let mut w = out2.lock().unwrap();
+        app2.run_http_with(&[], &|_| None, BufReader::new(read_half), &mut *w, &mut io::sink(), listener)
+    });
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.write_all(b"GET /hello/world HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n").unwrap();
+    let mut text = String::new();
+    s.read_to_string(&mut text).unwrap();
+    assert!(text.contains("200") && text.contains("hello world"), "{text}");
+    assert!(!text.contains("X-Graft-"), "engine bookkeeping stays off the wire: {text}");
+    drop(write_half);
+    assert_eq!(handle.join().unwrap(), 0);
+    // The manifest still prints (and still carries the declared egress).
+    let o = under_graft_engine(&app, &["--graft-manifest"], Vec::new(), 200, "", 0);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(String::from_utf8_lossy(&o.out).contains(r#""egress":["api.example.com"]"#), "{}", String::from_utf8_lossy(&o.out));
+}

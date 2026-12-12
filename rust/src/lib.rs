@@ -37,11 +37,12 @@ pub use testkit::{ServiceCall, TestClient, TestRequest, TestResponse};
 pub use schedule::{Month, Schedule, Weekday};
 pub use websocket::WebSocket;
 
-use http_parser::{Request, Response, MAX_BODY_BYTES, MAX_HEADER_BYTES};
+use http_parser::{read_message, Message, Request, Response, MAX_BODY_BYTES, MAX_HEADER_BYTES};
 use link::{Event, Link};
 use router::{match_segs, parse_pattern, split_path, Seg};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::net::{TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
@@ -365,9 +366,148 @@ impl App {
         }
     }
 
+    /// The executable's main in HTTP mode: `--graft-manifest` and `--graft-init` behave exactly
+    /// as in `run`; otherwise the same routes serve over HTTP on `$PORT` (8080 when unset)
+    /// while the pipe link stays alive in the background for cache, cron and service calls.
+    pub fn run_http(&self) -> ! {
+        let stdout = io::stdout();
+        let mut out = stdout.lock();
+        let mut err = io::stderr();
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+        let addr = if port.contains(':') { port.clone() } else { format!("0.0.0.0:{port}") };
+        let code = match TcpListener::bind(&addr) {
+            Ok(listener) => self.run_http_with(&args, &|k| std::env::var(k).ok(), io::BufReader::new(io::stdin()), &mut out, &mut err, listener),
+            Err(e) => {
+                let _ = writeln!(err, "graft: cannot listen on {addr}: {e}");
+                1
+            }
+        };
+        let _ = out.flush();
+        std::process::exit(code)
+    }
+
+    /// `run_http` with its environment and socket spelled out, so it can be tested.
+    pub fn run_http_with<R: BufRead + Send + 'static, W: Write, E: Write>(
+        &self,
+        args: &[String],
+        env: &dyn Fn(&str) -> Option<String>,
+        input: R,
+        out: &mut W,
+        err: &mut E,
+        listener: TcpListener,
+    ) -> i32 {
+        let entered = SystemTime::now();
+        let cache = Cache::new(Link::new());
+        if args.iter().any(|a| a == "--graft-manifest") {
+            return match out.write_all(format!("{}\n", self.manifest().to_json()).as_bytes()).and_then(|_| out.flush()) {
+                Ok(()) => 0,
+                Err(e) => {
+                    let _ = writeln!(err, "{e}");
+                    1
+                }
+            };
+        }
+        if args.iter().any(|a| a == "--graft-init") {
+            return match self.run_init(input, out, &cache) {
+                Ok(()) => 0,
+                Err(e) => {
+                    let _ = writeln!(err, "{e}");
+                    1
+                }
+            };
+        }
+        let boot_us: Option<u64> = env("GRAFT_SPAWN_UNIX_NANOS")
+            .and_then(|n| n.parse::<u128>().ok())
+            .and_then(|spawned| entered.duration_since(UNIX_EPOCH).ok()?.as_nanos().checked_sub(spawned).map(|gap| (gap / 1000) as u64));
+        match self.serve_http_with(listener, input, out, &cache, boot_us) {
+            Ok(()) => 0,
+            Err(e) => {
+                let _ = writeln!(err, "graft: {e}");
+                1
+            }
+        }
+    }
+
+    /// Serves this app over HTTP on `listener` while the pipe link runs in the background:
+    /// stdin requests (cron fires) are dispatched and answered on stdout exactly as in pipe
+    /// mode, and handlers' cache/service calls travel over the same pipes.
+    pub fn serve_http<R: BufRead + Send + 'static, W: Write>(&self, listener: TcpListener, input: R, out: &mut W) -> io::Result<()> {
+        self.serve_http_with(listener, input, out, &Cache::unconfigured(), None)
+    }
+
+    fn serve_http_with<R: BufRead + Send + 'static, W: Write>(
+        &self,
+        listener: TcpListener,
+        input: R,
+        out: &mut W,
+        cache: &Cache,
+        boot_us: Option<u64>,
+    ) -> io::Result<()> {
+        let (tx, rx) = channel::<Event>();
+        cache.link().attach(tx.clone());
+        link::spawn_reader(input, cache.link().clone(), tx.clone())?;
+        listener.set_nonblocking(true)?;
+        let writer_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let result = std::thread::scope(|scope| -> io::Result<()> {
+            let done = writer_done.clone();
+            let writer = scope.spawn(move || {
+                let mut out = out;
+                loop {
+                    match rx.recv() {
+                        Ok(Event::Call(bytes)) => {
+                            if out.write_all(&bytes).and_then(|_| out.flush()).is_err() {
+                                break;
+                            }
+                        }
+                        Ok(Event::Request(req)) => {
+                            // A cron fire (or service call) arriving over the pipe: dispatch it
+                            // and answer on stdout, echoing its tag like the pipe loop does.
+                            let id = req.header("X-Graft-Req").map(str::to_string);
+                            let mut resp = self.dispatch(req, cache, boot_us);
+                            if let Some(id) = id {
+                                resp.set_header("X-Graft-Req", &id);
+                            }
+                            if write_response(&mut out, resp).is_err() {
+                                break;
+                            }
+                        }
+                        Ok(Event::InputEnded(_)) => break,
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            let accept_result = loop {
+                if writer_done.load(std::sync::atomic::Ordering::SeqCst) {
+                    break Ok(());
+                }
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let app = self;
+                        let spawned = scope.spawn(move || {
+                            handle_tcp_conn(stream, move |req| app.dispatch(req, cache, boot_us));
+                        });
+                        if spawned.is_err() {
+                            break Err(io::Error::new(io::ErrorKind::Other, "could not start a connection thread"));
+                        }
+                    }
+                    Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => break Err(e),
+                }
+            };
+            let _ = writer.join();
+            accept_result
+        });
+        cache.link().detach();
+        result
+    }
+
     /// Runs one request through the app, timing the handler.
-    fn dispatch(&self, req: Request, cache: &Cache, boot_us: Option<u64>) -> Response {
-        let started = Instant::now();
+    fn dispatch(&self, req: Request, cache: &Cache, boot_us: Option<u64>) -> Response {        let started = Instant::now();
         let mut resp = catch_unwind(AssertUnwindSafe(|| self.route(req, cache))).unwrap_or_else(|_| {
             let mut r = Response::new(500, "internal error");
             r.set_header("Content-Type", "text/plain; charset=utf-8");
@@ -432,4 +572,23 @@ fn write_response<W: Write>(out: &mut W, resp: Response) -> io::Result<()> {
         bytes = text(500, "response too large").to_bytes();
     }
     out.write_all(&bytes)
+}
+
+/// One HTTP connection in HTTP mode: read one request, dispatch it like a pipe-mode
+/// request (timing headers stripped for clients), write the answer, close.
+fn handle_tcp_conn<F: FnOnce(Request) -> Response>(mut stream: TcpStream, dispatch: F) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let Ok(mut reader) = stream.try_clone().map(io::BufReader::new) else { return };
+    let req = match read_message(&mut reader) {
+        Ok(Some(Message::Request(r))) => r,
+        _ => return,
+    };
+    let mut resp = dispatch(req);
+    resp.remove_header("X-Graft-Handler-Us");
+    resp.remove_header("X-Graft-Boot-Us");
+    resp.remove_header("X-Graft-Req");
+    resp.set_header("Connection", "close");
+    let _ = stream.write_all(&resp.to_bytes());
+    let _ = stream.flush();
+    let _ = stream.shutdown(std::net::Shutdown::Write);
 }

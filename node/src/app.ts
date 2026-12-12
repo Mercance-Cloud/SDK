@@ -1,5 +1,7 @@
-import { ByteReader, encodeResponse, MAX_BODY_BYTES, MAX_HEADER_BYTES } from "./http.ts";
-import type { Headers, Request } from "./http.ts";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { ByteReader, encodeResponse, MAX_BODY_BYTES, MAX_HEADER_BYTES, Request } from "./http.ts";
+import type { Headers } from "./http.ts";
 import { GraftError, Link } from "./link.ts";
 import type { Write } from "./link.ts";
 import { corsJson, enginePattern } from "./manifest.ts";
@@ -416,8 +418,77 @@ export class App {
     }
   }
 
-  async #handle(req: Request): Promise<{ status: number; headers: Headers; body: Buffer }> {
-    const text = (status: number, msg: string) => ({ status, headers: [["Content-Type", "text/plain; charset=utf-8"]] as Headers, body: Buffer.from(msg) });
+  /** Adapts this app's routes to a Node HTTP handler: the same registrations serve here as over the pipes. */
+  httpHandler(): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+    return async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const headers: Headers = [];
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (Array.isArray(v)) for (const one of v) headers.push([k, one]);
+        else if (v !== undefined) headers.push([k, v]);
+      }
+      const graftReq = new Request(req.method ?? "GET", req.url ?? "/", headers, Buffer.concat(chunks));
+      const { status, headers: rh, body } = await this.#handle(graftReq);
+      for (const [k, v] of rh) {
+        if (k.toLowerCase().startsWith("x-graft-")) continue;
+        res.setHeader(k, v);
+      }
+      res.writeHead(status);
+      res.end(body);
+    };
+  }
+
+  /** Starts this app's HTTP server on `port` (the pipe link is the caller's to attach, see runHttp). */
+  async listenHttp(port: number): Promise<Server> {
+    const server = createServer(this.httpHandler());
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "0.0.0.0", () => resolve());
+    });
+    return server;
+  }
+
+  /**
+   * The executable's main in HTTP mode: --graft-manifest and --graft-init behave exactly as in
+   * run(); otherwise the pipe link runs in the background (cache/cron/service calls from
+   * handlers, cron fires arriving over the pipe) and the app serves HTTP on $PORT (8080 when
+   * unset), which graft-engine proxies to. Never returns.
+   */
+  async runHttp(argv: string[] = process.argv.slice(2), env: NodeJS.ProcessEnv = process.env): Promise<never> {
+    const protocolOut = process.stdout.write.bind(process.stdout) as (b: Buffer, cb: (e?: Error | null) => void) => boolean;
+    process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+    if (argv.includes("--graft-manifest")) {
+      await new Promise<void>((resolve, reject) => protocolOut(Buffer.from(JSON.stringify(this.manifest()) + "\n"), (e) => (e ? reject(e) : resolve())));
+      process.exit(0);
+    }
+    const input = new ByteReader();
+    process.stdin.on("data", (b: Buffer) => input.push(b));
+    process.stdin.on("end", () => input.end());
+    process.stdin.on("error", () => input.end());
+    const write: Write = (b) => new Promise((resolve, reject) => protocolOut(b, (e) => (e ? reject(e) : resolve())));
+    this.#link.attachThreaded(input, write, async (req) => {
+      const { status, headers, body } = await this.#handle(req);
+      const extra: Headers = [...headers];
+      const rid = req.header("X-Graft-Req");
+      if (rid !== null) extra.push(["X-Graft-Req", rid]);
+      await write(this.#render(status, extra, body));
+    });
+    let problem: string | null;
+    if (argv.includes("--graft-init")) {
+      problem = await this.runInit(input, write);
+    } else {
+      const port = Number(env.PORT || "8080") || 8080;
+      const server = await this.listenHttp(port);
+      console.error(`[graft-node] serving HTTP on ${port}`);
+      await new Promise<void>((resolve) => server.once("close", () => resolve()));
+      problem = null;
+    }
+    if (problem) console.error(`graft: ${problem}`);
+    process.exit(problem ? 1 : 0);
+  }
+
+  async #handle(req: Request): Promise<{ status: number; headers: Headers; body: Buffer }> {    const text = (status: number, msg: string) => ({ status, headers: [["Content-Type", "text/plain; charset=utf-8"]] as Headers, body: Buffer.from(msg) });
     // A cron fire is graft-engine's own request, marked by a header it adds (and strips from outsiders).
     const claimed = req.header("X-Graft-Cron");
     if (req.path.startsWith("/__cron/") && claimed !== null) {

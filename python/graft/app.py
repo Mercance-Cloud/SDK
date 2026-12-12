@@ -1,8 +1,10 @@
 import json
 import os
 import sys
+import threading
 import time
 import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import _http
 from ._link import GraftError, Link
@@ -201,6 +203,118 @@ class App:
         if process_mode:
             wfile.flush()
             sys.stderr.flush()
+            sys.exit(code)
+        return code
+
+    # -- HTTP mode: the same App serving its own HTTP server -----------------------------------
+    # Routes, CORS registration, cache, cron and init are exactly the pipe mode's; only who calls
+    # the handlers changes. The pipe link stays alive on a reader thread (cache/cron/service
+    # calls from handlers, cron fires arriving over the pipe), and --graft-manifest/--graft-init
+    # behave identically.
+    def http_server(self, address):
+        """A ThreadingHTTPServer serving this app's routes on `address` (not yet serving)."""
+        app = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _go(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length) if length else b""
+                req = _http.Request(self.command, self.path, list(self.headers.items()), body)
+                status, headers, rbody = app._handle(req, None)
+                self.send_response(status)
+                for k, v in headers:
+                    if k.lower().startswith("x-graft-"):
+                        continue
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(rbody)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(rbody)
+
+            do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = _go
+
+            def log_message(self, *args):
+                pass
+
+        return ThreadingHTTPServer(address, Handler)
+
+    def _pipe_reader(self, rfile):
+        """HTTP mode's stdin reader: replies go to their waiting calls; requests (cron fires)
+        are dispatched and answered on stdout like pipe-mode requests."""
+        try:
+            while True:
+                m = _http.read_message(rfile)
+                if m is None:
+                    break
+                if isinstance(m, _http.Response):
+                    self._link.deliver(m)
+                    continue
+                status, headers, body = self._handle(m, None)
+                rid = m.header("X-Graft-Req")
+                if rid is not None:
+                    headers = headers + [("X-Graft-Req", rid)]
+                try:
+                    self._link.send(_render(status, headers, body))
+                except OSError:
+                    break
+        except Exception:  # noqa: BLE001 - a broken pipe ends the reader; waiting calls are woken below
+            pass
+        self._link.end_threaded()
+
+    def run_http(self, argv=None, env=None, rfile=None, wfile=None, errfile=None, server_address=None):
+        """The executable's main in HTTP mode. Called with no arguments it never returns:
+        --graft-manifest/--graft-init behave as in run(); otherwise the pipe link runs on a
+        background reader thread and the program serves HTTP on $PORT (8080 when unset).
+        Called with streams and a server_address (tests) it returns the exit code."""
+        process_mode = wfile is None
+        if process_mode:
+            argv, env = sys.argv[1:], dict(os.environ)
+            rfile, wfile, errfile = sys.stdin.buffer, sys.stdout.buffer, sys.stderr
+            sys.stdout = sys.stderr  # stdout belongs to the protocol, as in run()
+        env = env or {}
+        argv = argv or []
+        err = errfile or sys.stderr
+        if "--graft-manifest" in argv:
+            wfile.write((json.dumps(self.manifest(), separators=(",", ":")) + "\n").encode())
+            wfile.flush()
+            code = 0
+            if process_mode:
+                sys.exit(code)
+            return code
+        self._link.attach_threaded(wfile, rfile)
+        reader = threading.Thread(target=self._pipe_reader, args=(rfile,), daemon=True)
+        reader.start()
+        if "--graft-init" in argv:
+            try:
+                self._init_run()
+                code = 0
+            except Exception as e:  # noqa: BLE001
+                print(e if isinstance(e, GraftError) else f"graft: init failed: {e}", file=err)
+                code = 1
+            if process_mode:
+                wfile.flush()
+                sys.exit(code)
+            return code
+        if server_address is None:
+            try:
+                port = int(env.get("PORT", "8080"))
+            except ValueError:
+                port = 8080
+            server_address = ("0.0.0.0", port)
+        server = self.http_server(server_address)
+        print(f"[graft-py] serving HTTP on {server.server_address}", file=err)
+        try:
+            server.serve_forever()
+            code = 0
+        except KeyboardInterrupt:
+            code = 0
+        except Exception as e:  # noqa: BLE001
+            print(f"graft: {e}", file=err)
+            code = 1
+        finally:
+            server.server_close()
+        if process_mode:
+            wfile.flush()
             sys.exit(code)
         return code
 
