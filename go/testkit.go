@@ -25,7 +25,7 @@ import (
 // It uses the same router and handlers as a real run; only what is outside the process is replaced: the cache is in
 // memory (its time to live follows the injected clock), and other services answer what you stub.
 // CORS is not decided here: graft-engine does that before the app is called. `app.Manifest().Cors` is what you
-// declared, and `gpaas test` checks it against sample origins with the engine's own rules.
+// declared, and `mcloud test` checks it against sample origins with the engine's own rules.
 
 // TestClient is returned by App.Test. A second call to Test starts over with a fresh cache and clock.
 type TestClient struct {

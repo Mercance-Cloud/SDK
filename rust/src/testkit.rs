@@ -14,7 +14,7 @@
 //! ```
 //!
 //! CORS is not decided here: graft-engine does that before the app is called. `manifest().cors_*` is what you
-//! declared, and `gpaas test` checks it against sample origins with the engine's own rules.
+//! declared, and `mcloud test` checks it against sample origins with the engine's own rules.
 
 use crate::cache::Cache;
 use crate::router::percent_decode;

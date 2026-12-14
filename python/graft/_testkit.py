@@ -9,7 +9,7 @@ services answer what you stub.
     r = t.request("GET", "/users/7")          # r.status, r.header("X"), r.text(), r.json()
 
 CORS is not decided here: graft-engine does that before the app is called. app.manifest()["cors"] is what you
-declared, and `gpaas test` checks it against sample origins with the engine's own rules."""
+declared, and `mcloud test` checks it against sample origins with the engine's own rules."""
 import collections
 import datetime as dt
 import json as _json
