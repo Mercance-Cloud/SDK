@@ -14,7 +14,7 @@ cron jobs, WebSockets.
 
 ## Install
 
-- **Go:** `go get github.com/Mercance-Cloud/SDK/go@go/v0.1.0`, then `import graft "github.com/Mercance-Cloud/SDK/go"`.
+- **Go:** `go get github.com/Mercance-Cloud/SDK/go@v0.1.1`, then `import graft "github.com/Mercance-Cloud/SDK/go"`.
   Versions are tags `go/vX.Y.Z` (a Go module in a subfolder).
 - **Node:** in `package.json`, `"graft": "https://raw.githubusercontent.com/Mercance-Cloud/SDK/node-v0.1.0/node/release/graft-0.1.0.tgz"`
   (the built package; no git or registry needed, so it installs inside slim build images too).
@@ -140,7 +140,8 @@ connect, handles what clients say, and broadcasts by calling graft-engine over i
    connection with 1011.
 3. **Close.** When a client leaves the process gets `DELETE <path>` with `X-Graft-WS: close`.
 4. **Broadcast.** From any request, or a cron job, the process calls `publish(channel, data)` (Go `h.Publish`,
-   Rust `c.publish`, Python `c.publish`), also `ws_subscribe`, `ws_unsubscribe`, `ws_send`, `ws_close`. These
+   Rust `c.publish`, Python `c.publish`), also `ws_subscribe`, `ws_unsubscribe`, `ws_send`, `ws_close`. Go code that is
+   not inside a request (a background job, a queue listener) uses `app.Publish`, `app.PublishBinary` and `app.WSSend`. These
    travel over the pipe like cache calls. Channels and connections belong to the process that accepted them: it
    cannot hear, speak into or close another process's.
 

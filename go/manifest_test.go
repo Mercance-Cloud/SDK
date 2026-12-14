@@ -122,3 +122,17 @@ func TestManifestCarriesDeclaredEgressHosts(t *testing.T) {
 		t.Fatalf("manifest json = %s", b)
 	}
 }
+
+// A catch-all or parameter at the root is the engine's "/*", which matches
+// every path; "//*" would match none and the program would never see them.
+func TestManifestRootCatchAllIsTheEnginesSlashStar(t *testing.T) {
+	a := New()
+	a.GET("/*path", noop)
+	a.Handle("OPTIONS", "/*path", noop)
+	a.PUT("/:slug", noop)
+	got := strings.Join(routesOf(a), ", ")
+	want := "GET /*, OPTIONS /*, PUT /*"
+	if got != want {
+		t.Fatalf("routes\n got: %s\nwant: %s", got, want)
+	}
+}

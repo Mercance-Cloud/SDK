@@ -77,6 +77,9 @@ func enginePattern(p string) string {
 	segs := splitPath(p)
 	for i, s := range segs {
 		if strings.HasPrefix(s, ":") || strings.HasPrefix(s, "*") {
+			if i == 0 {
+				return "/*" // a parameter or catch-all at the root, not "//*"
+			}
 			return "/" + strings.Join(segs[:i], "/") + "/*"
 		}
 	}

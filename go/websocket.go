@@ -78,8 +78,10 @@ func (h *Handler) WSAccept(channels ...string) {
 	h.Status(200)
 }
 
-func (h *Handler) wsCall(method, target string, body []byte) ([]byte, error) {
-	status, reply, err := h.Cache.t.call(method, target, body)
+// wsCall, publish and wsSend work on the pipe a Cache holds, so a Handler (inside a request) and the
+// App (a background job: an expiry sweep, a queue listener) share them.
+func wsCall(c *Cache, method, target string, body []byte) ([]byte, error) {
+	status, reply, err := c.t.call(method, target, body)
 	if err != nil {
 		return nil, err
 	}
@@ -89,11 +91,11 @@ func (h *Handler) wsCall(method, target string, body []byte) ([]byte, error) {
 	return reply, nil
 }
 
-func (h *Handler) publish(channel string, data []byte, suffix string) (int, error) {
+func publish(c *Cache, channel string, data []byte, suffix string) (int, error) {
 	if channel == "" {
 		return 0, fmt.Errorf("graft: empty channel name")
 	}
-	reply, err := h.wsCall("POST", "/ws/publish/"+url.PathEscape(channel)+suffix, data)
+	reply, err := wsCall(c, "POST", "/ws/publish/"+url.PathEscape(channel)+suffix, data)
 	if err != nil {
 		return 0, err
 	}
@@ -101,38 +103,59 @@ func (h *Handler) publish(channel string, data []byte, suffix string) (int, erro
 	return n, nil
 }
 
+func wsSend(c *Cache, conn uint64, data []byte) error {
+	_, err := wsCall(c, "POST", fmt.Sprintf("/ws/send/%d", conn), data)
+	return err
+}
+
 // Publish sends a text message to every client of this executable in channel, and says how
 // many it was sent to. Channels belong to the executable: no other can hear them. This is
 // the broadcast: call it from any request, or from a cron job.
 func (h *Handler) Publish(channel string, data []byte) (int, error) {
-	return h.publish(channel, data, "")
+	return publish(h.Cache, channel, data, "")
 }
 
 // PublishBinary is Publish with a binary message.
 func (h *Handler) PublishBinary(channel string, data []byte) (int, error) {
-	return h.publish(channel, data, "?type=binary")
+	return publish(h.Cache, channel, data, "?type=binary")
 }
 
 // WSSubscribe puts a connected client in a channel.
 func (h *Handler) WSSubscribe(conn uint64, channel string) error {
-	_, err := h.wsCall("PUT", fmt.Sprintf("/ws/subscribe/%d/%s", conn, url.PathEscape(channel)), nil)
+	_, err := wsCall(h.Cache, "PUT", fmt.Sprintf("/ws/subscribe/%d/%s", conn, url.PathEscape(channel)), nil)
 	return err
 }
 
 // WSUnsubscribe takes a client out of a channel.
 func (h *Handler) WSUnsubscribe(conn uint64, channel string) error {
-	_, err := h.wsCall("DELETE", fmt.Sprintf("/ws/subscribe/%d/%s", conn, url.PathEscape(channel)), nil)
+	_, err := wsCall(h.Cache, "DELETE", fmt.Sprintf("/ws/subscribe/%d/%s", conn, url.PathEscape(channel)), nil)
 	return err
 }
 
 // WSSend sends a text message to one client.
 func (h *Handler) WSSend(conn uint64, data []byte) error {
-	_, err := h.wsCall("POST", fmt.Sprintf("/ws/send/%d", conn), data)
-	return err
+	return wsSend(h.Cache, conn, data)
 }
 
 // WSClose ends a client's connection with a close code (1000 normal; 4000-4999 are yours) and reason.
 func (h *Handler) WSClose(conn uint64, code int, reason string) error {
-	_, err := h.wsCall("DELETE", fmt.Sprintf("/ws/conn/%d?code=%d&reason=%s", conn, code, url.PathEscape(reason)), nil)
+	_, err := wsCall(h.Cache, "DELETE", fmt.Sprintf("/ws/conn/%d?code=%d&reason=%s", conn, code, url.PathEscape(reason)), nil)
 	return err
+}
+
+// Publish is Handler.Publish for code that is not inside a request (a background job, a queue
+// listener), as App.Service is for service calls. It uses the same pipe, so it works in pipe and
+// HTTP mode alike while the program runs under graft-engine, and errors outside it.
+func (a *App) Publish(channel string, data []byte) (int, error) {
+	return publish(a.cache, channel, data, "")
+}
+
+// PublishBinary is App.Publish with a binary message.
+func (a *App) PublishBinary(channel string, data []byte) (int, error) {
+	return publish(a.cache, channel, data, "?type=binary")
+}
+
+// WSSend is Handler.WSSend for code that is not inside a request.
+func (a *App) WSSend(conn uint64, data []byte) error {
+	return wsSend(a.cache, conn, data)
 }

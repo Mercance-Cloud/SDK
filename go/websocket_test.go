@@ -138,3 +138,26 @@ func TestAnEventThatDoesNotMatchTheMethodIsRefused(t *testing.T) {
 		t.Fatalf("handler ran: %v", log.joined())
 	}
 }
+
+// A background job (no request) broadcasts through the App, over the same pipe.
+func TestTheAppCanPublishAndSendOutsideAnyRequest(t *testing.T) {
+	f := &fakeTransport{status: 200, reply: "2"}
+	app := New()
+	app.cache = newCache(f)
+	n, err := app.Publish("store:1:admins", []byte("new order"))
+	if err != nil || n != 2 {
+		t.Fatalf("got %d %v", n, err)
+	}
+	if want := (seen{"POST", "/ws/publish/store:1:admins", "new order"}); f.last != want {
+		t.Fatalf("got %+v, want %+v", f.last, want)
+	}
+	if _, err := app.PublishBinary("room", []byte{1}); err != nil || f.last.uri != "/ws/publish/room?type=binary" {
+		t.Fatalf("%v %+v", err, f.last)
+	}
+	if err := app.WSSend(5, []byte("hi")); err != nil || f.last != (seen{"POST", "/ws/send/5", "hi"}) {
+		t.Fatalf("%v %+v", err, f.last)
+	}
+	if _, err := New().Publish("room", nil); err == nil {
+		t.Fatal("outside graft-engine it must say so")
+	}
+}
