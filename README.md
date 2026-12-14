@@ -47,8 +47,8 @@ Test everything: `cargo test --workspace`, `cd go && go test ./...`, `cd node &&
   cache key (`<process>:<key>`), so processes cannot see each other's entries.
 - **Cache:** executables call graft-engine over the same stdin/stdout pipes as their requests (no
   network, no token). In Go: `h.Cache.Put / Get / Delete`; in Rust: `c.cache().put/get/delete`.
-  Each process gets a 100 MB cache budget (`cache_quota_mb`, per-process `quota <id> <mb>`);
-  the oldest entries are evicted to fit, and one value bigger than the budget gets 413.
+  Each process has a cache budget (set by your plan); the oldest entries are evicted to fit,
+  and one value bigger than the whole budget gets 413.
 - **Limits:** `request_timeout_ms` (default 10000, whole request) and `max_connections`
   (default 1024, extra connections get 503).
 - **Stdout belongs to the protocol:** the Go library points `os.Stdout` at stderr, so a stray
