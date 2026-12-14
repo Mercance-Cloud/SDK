@@ -2,6 +2,6 @@ module graft-services
 
 go 1.24
 
-require graft-go v0.0.0
+require github.com/Mercance-Cloud/SDK/go v0.0.0
 
-replace graft-go => ../../go
+replace github.com/Mercance-Cloud/SDK/go => ../../go

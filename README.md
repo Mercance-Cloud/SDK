@@ -7,10 +7,21 @@ cron jobs, WebSockets.
 
 | Folder | Language | Package |
 |---|---|---|
-| `go/` | Go | `graft-go` |
+| `go/` | Go | `github.com/Mercance-Cloud/SDK/go` (package `graft`) |
 | `rust/` | Rust | `graft` |
 | `python/` | Python 3 (standard library only, single-threaded) | `graft` |
 | `node/` | Node 22+ / TypeScript (no runtime dependencies) | `graft` |
+
+## Install
+
+- **Go:** `go get github.com/Mercance-Cloud/SDK/go@go/v0.1.0`, then `import graft "github.com/Mercance-Cloud/SDK/go"`.
+  Versions are tags `go/vX.Y.Z` (a Go module in a subfolder).
+- **Node:** in `package.json`, `"graft": "https://raw.githubusercontent.com/Mercance-Cloud/SDK/node-v0.1.0/node/release/graft-0.1.0.tgz"`
+  (the built package; no git or registry needed, so it installs inside slim build images too).
+  Releases are tags `node-vX.Y.Z`: `cd node && npm run build && npm pack --pack-destination release`.
+
+A service must not point at a local copy of the SDK (`replace … => ../…`, `file:../…`): a server build only has
+the uploaded project, so the SDK has to come from here.
 
 Each language folder is self-contained: the Rust SDK carries its HTTP/1.1 parser as a module (`rust/src/http_parser.rs`),
 and no SDK folder depends on a sibling repo. (The CLI vendors its own parser/CORS crates under `crates/`.)

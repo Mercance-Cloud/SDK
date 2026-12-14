@@ -4,7 +4,7 @@ package main
 import (
 	"time"
 
-	graft "graft-go"
+	graft "github.com/Mercance-Cloud/SDK/go"
 )
 
 const noteTTL = 10 * time.Minute
