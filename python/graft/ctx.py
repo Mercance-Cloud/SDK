@@ -98,6 +98,10 @@ class Ctx:
     def set_header(self, name, value):
         self._headers = [(k, v) for k, v in self._headers if k.lower() != name.lower()] + [(name, value)]
 
+    def add_header(self, name, value):
+        """Adds a header and keeps any of that name already set: one Set-Cookie per cookie."""
+        self._headers = self._headers + [(name, value)]
+
     def string(self, code, text):
         self._answered = True
         self._status, self._out = code, text.encode()

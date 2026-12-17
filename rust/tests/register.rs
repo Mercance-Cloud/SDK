@@ -44,3 +44,19 @@ fn the_functions_of_a_route_run_in_order_until_one_answers() {
     assert_eq!((r.status, r.text().as_str()), (200, "secret 7"));
     assert_eq!(*ran.lock().unwrap(), ["log", "auth", "handler"]);
 }
+
+#[test]
+fn add_header_keeps_every_cookie() {
+    let mut a = App::new();
+    a.post("/login", |c| {
+        c.add_header("Set-Cookie", "access=a; Path=/");
+        c.add_header("Set-Cookie", "refresh=r; Path=/api/auth");
+        c.set_header("X-One", "1");
+        c.set_header("X-One", "2");
+        c.string(200, "ok");
+    });
+    let r = a.test().request("POST", "/login").send();
+    let named = |n: &str| r.headers.iter().filter(|(k, _)| k == n).map(|(_, v)| v.clone()).collect::<Vec<_>>();
+    assert_eq!(named("Set-Cookie"), ["access=a; Path=/", "refresh=r; Path=/api/auth"]);
+    assert_eq!(named("X-One"), ["2"]);
+}

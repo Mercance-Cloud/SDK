@@ -70,6 +70,21 @@ class RegisterTest(unittest.TestCase):
         self.assertEqual(a.handle_graft_runs(["--graft-manifest"], io.BytesIO(), out, io.StringIO()), 0)
         self.assertEqual(json.loads(out.getvalue())["routes"], [{"method": "GET", "path": "/x"}])
 
+    def test_add_header_keeps_every_cookie(self):
+        a = graft.App()
+
+        @a.post("/login")
+        def login(c):
+            c.add_header("Set-Cookie", "access=a; Path=/")
+            c.add_header("Set-Cookie", "refresh=r; Path=/api/auth")
+            c.set_header("X-One", "1")
+            c.set_header("X-One", "2")
+            c.string(200, "ok")
+
+        r = a.test().request("POST", "/login")
+        self.assertEqual([v for k, v in r.headers if k == "Set-Cookie"], ["access=a; Path=/", "refresh=r; Path=/api/auth"])
+        self.assertEqual([v for k, v in r.headers if k == "X-One"], ["2"])
+
 
 if __name__ == "__main__":
     unittest.main()

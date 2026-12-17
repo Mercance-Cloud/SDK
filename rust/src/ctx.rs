@@ -78,6 +78,10 @@ impl Ctx {
         self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
         self.headers.push((name.to_string(), value.to_string()));
     }
+    /// Adds a header and keeps any of that name already set: one `Set-Cookie` per cookie.
+    pub fn add_header(&mut self, name: &str, value: &str) {
+        self.headers.push((name.to_string(), value.to_string()));
+    }
     /// Answers with a plain-text body.
     pub fn string(&mut self, code: u16, text: &str) {
         self.answered = true;
