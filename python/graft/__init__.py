@@ -13,7 +13,7 @@ stdout, in the same order. Handlers look like any web controller:
 
     @app.init                      # once, at deployment
     def seed(cache):
-        cache.put("deployed", b"yes")
+        cache.put("deployed", b"yes", ttl=86400)
 
     @app.cron("heartbeat", "0 * * * *")
     def heartbeat(c):

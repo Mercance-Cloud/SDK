@@ -156,7 +156,7 @@ func TestCacheCallsInAHandlerGoOutOnStdoutAndAreAnsweredOnStdin(t *testing.T) {
 	g := &graftEngine{status: 204}
 	app := New()
 	app.GET("/save", func(h *Handler) {
-		if err := h.Cache.Put("k", []byte("v"), 0); err != nil {
+		if err := h.Cache.Put("k", []byte("v"), time.Minute); err != nil {
 			h.String(500, err.Error())
 			return
 		}
@@ -166,7 +166,7 @@ func TestCacheCallsInAHandlerGoOutOnStdoutAndAreAnsweredOnStdin(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	if want := (seen{"PUT", "/cache/k", "v"}); g.last() != want {
+	if want := (seen{"PUT", "/cache/k?ttl=60", "v"}); g.last() != want {
 		t.Fatalf("got %+v, want %+v", g.last(), want)
 	}
 	if len(g.answers) != 1 || g.answers[0].status != 204 {
@@ -177,7 +177,7 @@ func TestCacheCallsInAHandlerGoOutOnStdoutAndAreAnsweredOnStdin(t *testing.T) {
 func TestACacheCallOutsideGraftEngineReportsAnErrorNotAHang(t *testing.T) {
 	app := New()
 	app.GET("/save", func(h *Handler) {
-		if err := h.Cache.Put("k", []byte("v"), 0); err != nil {
+		if err := h.Cache.Put("k", []byte("v"), time.Minute); err != nil {
 			h.String(500, err.Error())
 			return
 		}
@@ -213,12 +213,12 @@ func TestInitFunctionsRunOnlyInInitMode(t *testing.T) {
 func TestInitCanUseTheCacheAndRunsBeforeCronRegistration(t *testing.T) {
 	g := &graftEngine{status: 204}
 	app := New()
-	app.Init(func(c *Cache) error { return c.Put("seeded", []byte("yes"), 0) })
+	app.Init(func(c *Cache) error { return c.Put("seeded", []byte("yes"), time.Hour) })
 	app.CronKey("job", "* * * * *", namedJob)
 	if code, errOut := g.run(app, []string{"--graft-init"}, "", 0); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	if len(g.calls) != 2 || g.calls[0] != (seen{"PUT", "/cache/seeded", "yes"}) || g.calls[1].uri != "/cron" {
+	if len(g.calls) != 2 || g.calls[0] != (seen{"PUT", "/cache/seeded?ttl=3600", "yes"}) || g.calls[1].uri != "/cron" {
 		t.Fatalf("calls in order: %+v", g.calls)
 	}
 }

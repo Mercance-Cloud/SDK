@@ -20,7 +20,7 @@ def hello(c):
 @app.get("/py/count")
 def count(c):
     n = int((c.cache.get("count") or b"0")) + 1
-    c.cache.put("count", str(n))
+    c.cache.put("count", str(n), ttl=86400)
     c.send_json(200, {"count": n})
 
 
@@ -32,7 +32,7 @@ def via_go(c):
 
 @app.init
 def seed(cache):
-    cache.put("count", "0")
+    cache.put("count", "0", ttl=86400)
 
 
 if __name__ == "__main__":

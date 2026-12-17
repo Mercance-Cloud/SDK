@@ -49,7 +49,7 @@ fn main() {
     app.get("/rs/work/alloc", timed("alloc", "mb", 0, 512, alloc));
 
     // Runs once, when graft-engine deploys this executable (--graft-init).
-    app.init(|cache| cache.put("bench-initialised-at", unix_nanos().to_string().as_bytes(), None));
+    app.init(|cache| cache.put("bench-initialised-at", unix_nanos().to_string().as_bytes(), std::time::Duration::from_secs(86_400)));
     app.get("/rs/initialised", |c: &mut Ctx| match c.cache().get("bench-initialised-at") {
         Err(e) => c.string(500, &e),
         Ok(None) => c.string(404, "init has not run"),

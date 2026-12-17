@@ -342,13 +342,35 @@ class PipeTests(unittest.TestCase):
         self.assertEqual(fake2.calls[0], ("PUT", "/cache/k?ttl=2", b"v"))
         self.assertEqual(fake2.calls[1][:2], ("GET", "/cache/missing"))
 
+    def test_a_put_without_a_lifetime_is_refused_and_sends_nothing(self):
+        app = graft.App()
+        refused = []
+
+        @app.get("/w")
+        def w(c):
+            for ttl in (None, 0, -1, float("nan"), float("inf"), True, "60"):
+                try:
+                    c.cache.put("k", b"v", ttl)
+                except ValueError as e:
+                    refused.append("lifetime" in str(e))
+            try:
+                c.cache.put("k", b"v")
+            except TypeError:
+                refused.append(True)
+            c.status(204)
+
+        fake = FakeOS(204, b"")
+        fake.run(app, ["--graft-batch=1"], req("GET", "/w"), 1)
+        self.assertEqual(refused, [True] * 8)
+        self.assertEqual(fake.calls, [], "nothing reached graft-engine")
+
     def test_a_non_2xx_cache_reply_raises_naming_the_status(self):
         app = graft.App()
 
         @app.get("/w")
         def w(c):
             try:
-                c.cache.put("k", b"v")
+                c.cache.put("k", b"v", ttl=60)
             except graft.GraftError as e:
                 c.string(500, str(e))
 
@@ -515,7 +537,7 @@ class PipeTests(unittest.TestCase):
         @app.init
         def seed(cache):
             runs.append(1)
-            cache.put("seeded", b"yes")
+            cache.put("seeded", b"yes", ttl=3600)
 
         app.cron("job", "* * * * *", lambda c: c.status(200))
         for _ in range(3):
@@ -527,7 +549,7 @@ class PipeTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(runs, [1])
         self.assertEqual(fake.answers, [], "init mode writes no answers")
-        self.assertEqual([c[:2] for c in fake.calls], [("PUT", "/cache/seeded"), ("PUT", "/cron")])
+        self.assertEqual([c[:2] for c in fake.calls], [("PUT", "/cache/seeded?ttl=3600"), ("PUT", "/cron")])
         self.assertEqual(fake.calls[1][2], b"job * * * * *\n")
 
     def test_a_schedule_written_in_words_is_sent_to_graft_engine_as_is(self):

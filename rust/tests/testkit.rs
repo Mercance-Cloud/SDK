@@ -47,7 +47,7 @@ fn the_cache_is_in_memory_shared_with_the_test_and_expires_with_the_injected_clo
     a.put("/k/:key", |c: &mut Ctx| {
         let key = c.param("key").to_string();
         let body = c.body().to_vec();
-        c.cache().put(&key, &body, Some(Duration::from_secs(60))).unwrap();
+        c.cache().put(&key, &body, Duration::from_secs(60)).unwrap();
         c.status(204)
     });
     a.get("/k/:key", |c: &mut Ctx| match c.cache().get(c.param("key")).unwrap() {
@@ -56,19 +56,19 @@ fn the_cache_is_in_memory_shared_with_the_test_and_expires_with_the_injected_clo
     });
     let t = a.test();
     t.set_now(at(5_000));
-    t.cache().put("seed", b"hello", None).unwrap();
+    t.cache().put("seed", b"hello", Duration::from_secs(3600)).unwrap();
     assert_eq!(t.request("GET", "/k/seed").send().text(), "hello");
     t.request("PUT", "/k/fresh").body(b"v").send();
     assert_eq!(t.cache().get("fresh").unwrap(), Some(b"v".to_vec()));
     t.advance(Duration::from_secs(120));
     assert_eq!(t.request("GET", "/k/fresh").send().status, 404, "the value outlived its ttl");
-    assert_eq!(t.request("GET", "/k/seed").send().status, 200, "a value without a ttl stays");
+    assert_eq!(t.request("GET", "/k/seed").send().status, 200, "a value with a longer ttl stays");
 }
 
 #[test]
 fn init_steps_and_cron_jobs_can_be_run_by_the_test() {
     let mut a = App::new();
-    a.init(|cache| cache.put("seeded", b"yes", None));
+    a.init(|cache| cache.put("seeded", b"yes", Duration::from_secs(3600)));
     a.cron("tick", "0 * * * *", |c: &mut Ctx| {
         let v = c.cache().get("seeded").unwrap().unwrap_or_default();
         let s = format!("ran {} at {}", String::from_utf8_lossy(&v), c.now().duration_since(UNIX_EPOCH).unwrap().as_secs());
@@ -107,4 +107,13 @@ fn the_manifest_is_available_to_the_test() {
     a.get("/x", |c: &mut Ctx| c.status(204));
     a.cors(Cors::new(&["https://app.example.com"]));
     assert_eq!(a.test().manifest().cors_default.unwrap().origins, vec!["https://app.example.com".to_string()]);
+}
+
+#[test]
+fn a_cache_put_without_a_lifetime_is_refused_and_stores_nothing() {
+    let app = App::new();
+    let t = app.test();
+    let err = t.cache().put("k", b"v", Duration::ZERO).unwrap_err();
+    assert!(err.contains("lifetime"), "{err}");
+    assert_eq!(t.cache().get("k").unwrap(), None);
 }

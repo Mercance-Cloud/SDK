@@ -49,13 +49,13 @@ class TestClientTest(unittest.TestCase):
             c.status(404) if v is None else c.string(200, v.decode())
 
         t = a.test()
-        t.cache.put("seed", b"hello")
+        t.cache.put("seed", b"hello", ttl=3600)
         self.assertEqual(t.request("GET", "/k/seed").text(), "hello")
         t.request("PUT", "/k/fresh", body=b"v")
         self.assertEqual(t.cache.get("fresh"), b"v")
         t.advance(dt.timedelta(minutes=2))
         self.assertEqual(t.request("GET", "/k/fresh").status, 404, "the value outlived its ttl")
-        self.assertEqual(t.request("GET", "/k/seed").status, 200, "a value without a ttl stays")
+        self.assertEqual(t.request("GET", "/k/seed").status, 200, "a value with a longer ttl stays")
 
     def test_init_steps_and_cron_jobs_can_be_run_by_the_test(self):
         a = graft.App()
@@ -64,7 +64,7 @@ class TestClientTest(unittest.TestCase):
         @a.init
         def one(cache):
             steps.append("one")
-            cache.put("seeded", b"yes")
+            cache.put("seeded", b"yes", ttl=3600)
 
         @a.init
         def two(cache):

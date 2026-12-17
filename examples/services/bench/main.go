@@ -46,7 +46,7 @@ func main() {
 
 	// Runs once, when graft-engine deploys this executable (--graft-init).
 	app.Init(func(c *graft.Cache) error {
-		return c.Put("bench-initialised-at", []byte(time.Now().UTC().Format(time.RFC3339Nano)), 0)
+		return c.Put("bench-initialised-at", []byte(time.Now().UTC().Format(time.RFC3339Nano)), 24*time.Hour)
 	})
 	app.GET("/go/initialised", func(h *graft.Handler) {
 		v, found, err := h.Cache.Get("bench-initialised-at")

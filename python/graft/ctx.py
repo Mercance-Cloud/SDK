@@ -19,13 +19,14 @@ class Cache:
     def __init__(self, link):
         self._link = link
 
-    def put(self, key, value, ttl=None):
-        """Stores value (bytes or str). With ttl seconds it expires after that long (rounded up)."""
+    def put(self, key, value, ttl):
+        """Stores value (bytes or str) for ttl seconds (rounded up), after which it is gone. Every value has a
+        lifetime: a ttl that is not a positive number raises ValueError, and nothing is stored."""
+        if isinstance(ttl, bool) or not isinstance(ttl, (int, float)) or not math.isfinite(ttl) or ttl <= 0:
+            raise ValueError(f"graft: cache put: a lifetime is required (ttl seconds > 0), got {ttl!r}")
         if isinstance(value, str):
             value = value.encode()
-        target = "/cache/" + quote(key, safe="")
-        if ttl is not None and ttl > 0:
-            target += f"?ttl={math.ceil(ttl)}"
+        target = "/cache/" + quote(key, safe="") + f"?ttl={math.ceil(ttl)}"
         status, body = self._link.call("PUT", target, value)
         if status // 100 != 2:
             raise GraftError(f"graft: cache put: status {status}: {body[:512].decode(errors='replace')}")

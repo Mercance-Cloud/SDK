@@ -14,9 +14,9 @@ cron jobs, WebSockets.
 
 ## Install
 
-- **Go:** `go get github.com/Mercance-Cloud/SDK/go@v0.2.0`, then `import graft "github.com/Mercance-Cloud/SDK/go"`.
+- **Go:** `go get github.com/Mercance-Cloud/SDK/go@v0.3.0`, then `import graft "github.com/Mercance-Cloud/SDK/go"`.
   Versions are tags `go/vX.Y.Z` (a Go module in a subfolder).
-- **Node:** in `package.json`, `"graft": "https://raw.githubusercontent.com/Mercance-Cloud/SDK/node-v0.2.0/node/release/graft-0.2.0.tgz"`
+- **Node:** in `package.json`, `"graft": "https://raw.githubusercontent.com/Mercance-Cloud/SDK/node-v0.3.0/node/release/graft-0.3.0.tgz"`
   (the built package; no git or registry needed, so it installs inside slim build images too).
   Releases are tags `node-vX.Y.Z`: `cd node && npm run build && npm pack --pack-destination release`.
 
@@ -58,6 +58,9 @@ Test everything: `cargo test --workspace`, `cd go && go test ./...`, `cd node &&
   cache key (`<process>:<key>`), so processes cannot see each other's entries.
 - **Cache:** executables call graft-engine over the same stdin/stdout pipes as their requests (no
   network, no token). In Go: `h.Cache.Put / Get / Delete`; in Rust: `c.cache().put/get/delete`.
+  Every value has a lifetime: `put` takes the ttl as a required argument (Go `time.Duration`, Rust
+  `Duration`, Python and Node seconds), rounded up to whole seconds; a ttl that is not positive is refused and
+  nothing is stored (Go and Rust return an error, Python raises `ValueError`, Node throws `RangeError`).
   Each process has a cache budget (set by your plan); the oldest entries are evicted to fit,
   and one value bigger than the whole budget gets 413.
 - **Limits:** `request_timeout_ms` (default 10000, whole request) and `max_connections`

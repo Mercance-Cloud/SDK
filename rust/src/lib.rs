@@ -6,6 +6,7 @@
 //!
 //! ```no_run
 //! use graft::{App, Ctx};
+//! use std::time::Duration;
 //!
 //! fn main() {
 //!     let mut app = App::new();
@@ -13,7 +14,7 @@
 //!         let s = format!("hello, {}", c.param("name"));
 //!         c.string(200, &s)
 //!     });
-//!     app.init(|cache| cache.put("deployed", b"yes", None)); // once, at deployment
+//!     app.init(|cache| cache.put("deployed", b"yes", Duration::from_secs(86_400))); // once, at deployment
 //!     app.cron("heartbeat", "0 * * * *", |c: &mut Ctx| c.status(200));
 //!     app.run();
 //! }

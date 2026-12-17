@@ -34,13 +34,16 @@ func TestCachePutSendsExpectedCall(t *testing.T) {
 	}
 }
 
-func TestCachePutWithoutTTLSendsNoTTLParameter(t *testing.T) {
-	f := &fakeTransport{status: 204}
-	if err := newCache(f).Put("k", []byte("v"), 0); err != nil {
-		t.Fatal(err)
-	}
-	if f.last.uri != "/cache/k" {
-		t.Fatalf("got %q", f.last.uri)
+func TestCachePutWithoutALifetimeIsRefusedAndSendsNothing(t *testing.T) {
+	for _, ttl := range []time.Duration{0, -time.Second} {
+		f := &fakeTransport{status: 204}
+		err := newCache(f).Put("k", []byte("v"), ttl)
+		if err == nil || !strings.Contains(err.Error(), "lifetime") {
+			t.Fatalf("ttl %s: got %v", ttl, err)
+		}
+		if f.last != (seen{}) {
+			t.Fatalf("ttl %s: sent %+v", ttl, f.last)
+		}
 	}
 }
 
@@ -83,7 +86,7 @@ func TestCacheDeleteSendsDelete(t *testing.T) {
 
 func TestCacheNon2xxIsAnErrorNamingTheStatus(t *testing.T) {
 	f := &fakeTransport{status: 413, reply: "value is larger than this process's cache quota"}
-	err := newCache(f).Put("k", []byte("v"), 0)
+	err := newCache(f).Put("k", []byte("v"), time.Minute)
 	if err == nil || !strings.Contains(err.Error(), "413") || !strings.Contains(err.Error(), "quota") {
 		t.Fatalf("got %v", err)
 	}
@@ -91,7 +94,7 @@ func TestCacheNon2xxIsAnErrorNamingTheStatus(t *testing.T) {
 
 func TestACacheOutsideGraftEngineErrorsOnEveryCall(t *testing.T) {
 	c := newCache(newLink()) // never attached to pipes
-	if err := c.Put("k", []byte("v"), 0); err == nil || !strings.Contains(err.Error(), "graft-engine") {
+	if err := c.Put("k", []byte("v"), time.Minute); err == nil || !strings.Contains(err.Error(), "graft-engine") {
 		t.Fatalf("got %v", err)
 	}
 	if _, _, err := c.Get("k"); err == nil {

@@ -329,7 +329,7 @@ fn init_steps_run_only_in_init_mode_and_before_cron_registration() {
     app.get("/hello", |c: &mut Ctx| c.string(200, "hi"));
     app.init(move |cache| {
         *r2.lock().unwrap() += 1;
-        cache.put("seeded", b"yes", None)
+        cache.put("seeded", b"yes", std::time::Duration::from_secs(3600))
     });
     app.cron("job", "* * * * *", |c: &mut Ctx| c.status(200));
 
@@ -343,7 +343,7 @@ fn init_steps_run_only_in_init_mode_and_before_cron_registration() {
     assert_eq!(o.code, 0, "{}", o.err);
     assert!(o.answers.is_empty(), "init mode writes no answers");
     assert_eq!(*runs.lock().unwrap(), 1);
-    assert_eq!((o.calls[0].method.as_str(), o.calls[0].uri.as_str()), ("PUT", "/cache/seeded"));
+    assert_eq!((o.calls[0].method.as_str(), o.calls[0].uri.as_str()), ("PUT", "/cache/seeded?ttl=3600"));
     assert_eq!((o.calls[1].method.as_str(), o.calls[1].uri.as_str(), o.calls[1].body.as_str()), ("PUT", "/cron", "job * * * * *\n"));
 }
 

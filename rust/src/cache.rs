@@ -44,12 +44,14 @@ impl Cache {
         &self.link
     }
 
-    /// Stores `value`; with a `ttl` it expires after that long (rounded up to whole seconds).
-    pub fn put(&self, key: &str, value: &[u8], ttl: Option<Duration>) -> Result<(), String> {
-        let mut target = format!("/cache/{}", percent_encode(key));
-        if let Some(t) = ttl {
-            target.push_str(&format!("?ttl={}", t.as_secs() + u64::from(t.subsec_nanos() > 0)));
+    /// Stores `value` for `ttl` (rounded up to whole seconds), after which it is gone. Every value has a lifetime:
+    /// a zero `ttl` is refused, and nothing is stored.
+    pub fn put(&self, key: &str, value: &[u8], ttl: Duration) -> Result<(), String> {
+        if ttl.is_zero() {
+            return Err("graft: cache put: a lifetime is required (ttl > 0)".into());
         }
+        let secs = ttl.as_secs() + u64::from(ttl.subsec_nanos() > 0);
+        let target = format!("/cache/{}?ttl={secs}", percent_encode(key));
         let (status, body) = self.call("PUT", &target, value)?;
         if status / 100 == 2 {
             Ok(())

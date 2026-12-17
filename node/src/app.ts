@@ -42,10 +42,13 @@ export class Cache {
     }
     return r;
   }
-  /** Stores value. With ttl seconds it expires after that long (rounded up). */
-  async put(key: string, value: string | Buffer, ttl?: number): Promise<void> {
-    let target = "/cache/" + encodeURIComponent(key);
-    if (ttl !== undefined && ttl > 0) target += `?ttl=${Math.ceil(ttl)}`;
+  /**
+   * Stores value for ttl seconds (rounded up), after which it is gone. Every value has a lifetime: a ttl that is not a
+   * positive number is refused (RangeError), and nothing is stored.
+   */
+  async put(key: string, value: string | Buffer, ttl: number): Promise<void> {
+    if (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl <= 0) throw new RangeError(`graft: cache put: a lifetime is required (ttl seconds > 0), got ${String(ttl)}`);
+    const target = "/cache/" + encodeURIComponent(key) + `?ttl=${Math.ceil(ttl)}`;
     await this.#ok("put", await this.#link.call("PUT", target, Buffer.from(value)));
   }
   /** The value, or null when the key is missing. */

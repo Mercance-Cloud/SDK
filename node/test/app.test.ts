@@ -224,3 +224,21 @@ test("a failing init step stops the run: later steps and the cron registration a
   assert.equal(later, false);
   assert.equal(calls.length, 0);
 });
+
+test("a cache put without a lifetime is refused and sends nothing", async () => {
+  const app = quiet();
+  const refused: string[] = [];
+  app.get("/c", async (c) => {
+    for (const ttl of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, undefined, "60"]) {
+      try {
+        await c.cache.put("k", "v", ttl as number);
+      } catch (e) {
+        if (e instanceof RangeError && e.message.includes("lifetime")) refused.push(String(ttl));
+      }
+    }
+    c.status(204);
+  });
+  const { calls } = await play(app, raw("GET", "/c"), { onCall: () => ({ status: 204 }) });
+  assert.equal(refused.length, 6);
+  assert.equal(calls.length, 0, "nothing reached graft-engine");
+});

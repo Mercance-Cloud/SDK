@@ -40,13 +40,13 @@ test("the cache is in memory, shared with the test, and expires with the injecte
     else c.string(200, v.toString());
   });
   const t = a.test();
-  await t.cache.put("seed", "hello");
+  await t.cache.put("seed", "hello", 3600);
   assert.equal((await t.request("GET", "/k/seed")).text(), "hello");
   await t.request("PUT", "/k/fresh", { body: "v" });
   assert.equal((await t.cache.get("fresh"))?.toString(), "v");
   t.advance(120);
   assert.equal((await t.request("GET", "/k/fresh")).status, 404, "the value outlived its ttl");
-  assert.equal((await t.request("GET", "/k/seed")).status, 200, "a value without a ttl stays");
+  assert.equal((await t.request("GET", "/k/seed")).status, 200, "a value with a longer ttl stays");
 });
 
 test("init steps and cron jobs can be run by the test", async () => {
@@ -54,7 +54,7 @@ test("init steps and cron jobs can be run by the test", async () => {
   const steps: string[] = [];
   a.init(async (cache) => {
     steps.push("one");
-    await cache.put("seeded", "yes");
+    await cache.put("seeded", "yes", 3600);
   });
   a.init(() => {
     steps.push("two");

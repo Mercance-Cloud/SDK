@@ -56,7 +56,7 @@ func TestTheCacheIsInMemoryShared_WithTheTestAndExpiresWithTheInjectedClock(t *t
 	})
 	c := a.Test()
 	// Seeded by the test, read by the handler.
-	if err := c.Cache().Put("seed", []byte("hello"), 0); err != nil {
+	if err := c.Cache().Put("seed", []byte("hello"), time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if r := c.Do("GET", "/k/seed"); r.Status != 200 || r.Text() != "hello" {
@@ -76,7 +76,7 @@ func TestTheCacheIsInMemoryShared_WithTheTestAndExpiresWithTheInjectedClock(t *t
 func TestInitStepsAndCronJobsCanBeRunByTheTest(t *testing.T) {
 	a := New()
 	var steps []string
-	a.Init(func(cache *Cache) error { steps = append(steps, "one"); return cache.Put("seeded", []byte("yes"), 0) })
+	a.Init(func(cache *Cache) error { steps = append(steps, "one"); return cache.Put("seeded", []byte("yes"), time.Hour) })
 	a.Init(func(cache *Cache) error { steps = append(steps, "two"); return nil })
 	a.CronKey("tick", "0 * * * *", func(h *Handler) {
 		v, _, _ := h.Cache.Get("seeded")

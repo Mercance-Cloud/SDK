@@ -29,13 +29,14 @@ func statusError(op string, status int, body []byte) error {
 	return fmt.Errorf("graft: cache %s: status %d: %s", op, status, body)
 }
 
-// Put stores value under key. A ttl of zero means no expiry.
+// Put stores value under key for ttl (rounded up to whole seconds), after which it is gone. Every value has a
+// lifetime: a ttl that is not positive is refused, and nothing is stored.
 func (c *Cache) Put(key string, value []byte, ttl time.Duration) error {
-	target := "/cache/" + url.PathEscape(key)
-	if ttl > 0 {
-		secs := int64((ttl + time.Second - 1) / time.Second) // round up: never 0
-		target += "?ttl=" + strconv.FormatInt(secs, 10)
+	if ttl <= 0 {
+		return fmt.Errorf("graft: cache put: a lifetime is required (ttl > 0), got %s", ttl)
 	}
+	secs := int64((ttl + time.Second - 1) / time.Second) // round up: never 0
+	target := "/cache/" + url.PathEscape(key) + "?ttl=" + strconv.FormatInt(secs, 10)
 	status, body, err := c.t.call("PUT", target, value)
 	if err != nil {
 		return err
