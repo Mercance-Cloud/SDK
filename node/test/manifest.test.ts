@@ -8,16 +8,17 @@ import type { App } from "../src/index.ts";
 const noop = (c: { status(n: number): void }) => c.status(204);
 const routes = (a: App) => a.manifest().routes.map((r) => `${r.method} ${r.path}`).join(", ");
 
-test("patterns become what the engine can route", () => {
+test("patterns are reported as the engine matches them", () => {
   const a = quiet();
   a.get("/", noop);
   a.get("/health", noop);
   a.get("/users/:id", noop);
   a.post("/users/:id/posts", noop);
-  a.get("/users/:id/posts", noop); // the same engine route as GET /users/:id: listed once
+  a.get("/users/:id/posts", noop);
+  a.get("/users/:id"); // registered again, with no function: listed once
   a.get("/files/*path", noop);
   a.delete("/a/:x/b/:y", noop);
-  assert.equal(routes(a), "GET /, GET /health, GET /users/*, POST /users/*, GET /files/*, DELETE /a/*");
+  assert.equal(routes(a), "GET /, GET /health, GET /users/:id, POST /users/:id/posts, GET /users/:id/posts, GET /files/*, DELETE /a/:x/b/:y");
 });
 
 test("websocket paths are ws routes and their internal routes are not listed", () => {  const a = quiet();
@@ -66,7 +67,7 @@ test("as a process: --graft-manifest prints the report on one line and does not 
   const text = Buffer.concat(out).toString();
   assert.ok(text.endsWith("}\n") && text.split("\n").length === 2, text);
   const m = JSON.parse(text);
-  assert.deepEqual(m.routes, [{ method: "GET", path: "/users/*" }]);
+  assert.deepEqual(m.routes, [{ method: "GET", path: "/users/:id" }]);
   assert.deepEqual(m.cors.default, { origins: ["https://app.example.com"], methods: ["GET"] });
   assert.doesNotMatch(text, /HTTP\/1\.1/);
 });

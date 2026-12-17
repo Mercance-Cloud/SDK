@@ -159,7 +159,7 @@ impl<'a> TestClient<'a> {
     }
 
     fn run(&self, req: Request) -> TestResponse {
-        let resp = self.app.route(req, &self.cache);
+        let resp = self.app.route_request(req, &self.cache);
         TestResponse { status: resp.status, headers: resp.headers, body: resp.body }
     }
 

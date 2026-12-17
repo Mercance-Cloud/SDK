@@ -10,16 +10,17 @@ fn routes(app: &App) -> String {
 }
 
 #[test]
-fn patterns_become_what_the_engine_can_route() {
+fn patterns_are_reported_as_the_engine_matches_them() {
     let mut a = App::new();
     a.get("/", noop);
     a.get("/health", noop);
     a.get("/users/:id", noop);
     a.post("/users/:id/posts", noop);
-    a.get("/users/:id/posts", noop); // the same engine route as GET /users/:id: listed once
+    a.get("/users/:id/posts", noop);
+    a.route("GET", "/users/:id"); // registered again, with no handler: listed once
     a.get("/files/*path", noop);
     a.delete("/a/:x/b/:y", noop);
-    assert_eq!(routes(&a), "GET /, GET /health, GET /users/*, POST /users/*, GET /files/*, DELETE /a/*");
+    assert_eq!(routes(&a), "GET /, GET /health, GET /users/:id, POST /users/:id/posts, GET /users/:id/posts, GET /files/*, DELETE /a/:x/b/:y");
 }
 
 #[test]
@@ -88,7 +89,7 @@ fn run_with_graft_manifest_prints_the_report_and_does_not_serve() {
     let text = String::from_utf8(out).unwrap();
     assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
     assert!(text.starts_with('{') && text.ends_with("}\n") && text.matches('\n').count() == 1, "{text}");
-    assert!(text.contains(r#""path":"/users/*""#) && text.contains("https://app.example.com"), "{text}");
+    assert!(text.contains(r#""path":"/users/:id""#) && text.contains("https://app.example.com"), "{text}");
     assert!(!text.contains("HTTP/1.1"), "the request on stdin was served: {text}");
 }
 

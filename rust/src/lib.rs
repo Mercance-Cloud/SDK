@@ -61,6 +61,36 @@ struct Route {
     handler: HandlerFn,
 }
 
+/// A route being registered (`App::route`): its middlewares, then its handler.
+pub struct RouteBuilder<'a> {
+    app: &'a mut App,
+    method: String,
+    pattern: String,
+    chain: Vec<HandlerFn>,
+}
+
+impl RouteBuilder<'_> {
+    /// A middleware: it runs before what follows, and when it answers nothing after it runs.
+    pub fn with<F: Fn(&mut Ctx) + Send + Sync + 'static>(mut self, f: F) -> Self {
+        self.chain.push(Arc::new(f));
+        self
+    }
+
+    /// The route's handler, last in its chain. Panics on a duplicate route, since that is a bug in the program.
+    pub fn handle<F: Fn(&mut Ctx) + Send + Sync + 'static>(mut self, f: F) {
+        self.chain.push(Arc::new(f));
+        let chain = self.chain;
+        self.app.add_route(&self.method, &self.pattern, move |c: &mut Ctx| {
+            for h in &chain {
+                h(c);
+                if c.answered() {
+                    return;
+                }
+            }
+        });
+    }
+}
+
 struct CronJob {
     key: String,
     spec: String,
@@ -94,7 +124,20 @@ impl App {
     {
         let method = method.to_ascii_uppercase();
         self.add_route(&method, pattern, f);
-        self.declare(&method, manifest::engine_pattern(pattern));
+        self.declare(&method, manifest::route_pattern(pattern));
+    }
+
+    /// Registers a route for a method and pattern (`/sites/:id/pages/:page`, `/files/*path`) and returns it, to
+    /// put middlewares in front of a handler: `app.route("GET", "/admin/:id").with(auth).handle(page)`. The
+    /// functions run in order, middlewares first and the handler last; the chain stops at the first one that
+    /// answers (`status`, `string`, `json_text`), as a middleware that refuses the request does.
+    ///
+    /// Left without `handle`, the route is only registered: graft learns it (the manifest reports it) and the
+    /// program's own router serves it (this SDK answers 404 for it).
+    pub fn route(&mut self, method: &str, pattern: &str) -> RouteBuilder<'_> {
+        let method = method.to_ascii_uppercase();
+        self.declare(&method, manifest::route_pattern(pattern));
+        RouteBuilder { app: self, method, pattern: pattern.to_string(), chain: Vec::new() }
     }
 
     /// Registers a route without reporting it in the manifest (a WebSocket path's internal routes).
@@ -156,6 +199,17 @@ impl App {
         assert!(!fields.is_empty(), "graft: cron spec is empty");
         assert!(!self.crons.iter().any(|j| j.key == key), "graft: cron key {key:?} registered twice");
         self.crons.push(CronJob { key: key.to_string(), spec: fields.join(" "), handler: Arc::new(f) });
+    }
+
+    /// For a program that serves HTTP with its own server and router and uses this App only to tell graft what
+    /// it serves (routes registered with no handler, CORS, egress). Call it first in `main`: when graft-engine
+    /// runs the program to ask (`--graft-manifest`) or to set it up (`--graft-init`: init steps and cron jobs), it
+    /// answers and exits; otherwise it returns and the program goes on to serve. Cache, cron fires and service
+    /// calls need the SDK's own server (`run_http`).
+    pub fn handle_graft_runs(&self) {
+        if std::env::args().skip(1).any(|a| a == "--graft-manifest" || a == "--graft-init") {
+            self.run()
+        }
     }
 
     /// The executable's main: `--graft-init` runs setup and registers cron jobs,
@@ -508,7 +562,7 @@ impl App {
 
     /// Runs one request through the app, timing the handler.
     fn dispatch(&self, req: Request, cache: &Cache, boot_us: Option<u64>) -> Response {        let started = Instant::now();
-        let mut resp = catch_unwind(AssertUnwindSafe(|| self.route(req, cache))).unwrap_or_else(|_| {
+        let mut resp = catch_unwind(AssertUnwindSafe(|| self.route_request(req, cache))).unwrap_or_else(|_| {
             let mut r = Response::new(500, "internal error");
             r.set_header("Content-Type", "text/plain; charset=utf-8");
             r
@@ -521,7 +575,7 @@ impl App {
         resp
     }
 
-    pub(crate) fn route(&self, req: Request, cache: &Cache) -> Response {
+    pub(crate) fn route_request(&self, req: Request, cache: &Cache) -> Response {
         let path = req.path().to_string();
         // A cron fire: graft-engine's own request, marked by the header. A bare
         // /__cron/ path from anywhere else is just an unknown path.

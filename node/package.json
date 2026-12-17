@@ -1,6 +1,6 @@
 {
   "name": "graft",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The Node.js/TypeScript SDK for graft-engine executables. No runtime dependencies. Written in TypeScript that Node 22.18+ runs directly; `npm run build` makes plain JavaScript and .d.ts files in dist/, which is what `import \"graft\"` loads.",
   "type": "module",
   "main": "./dist/index.js",

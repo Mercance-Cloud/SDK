@@ -9,13 +9,14 @@ pub struct Ctx {
     params: Vec<(String, String)>,
     cache: Cache,
     status: u16,
+    answered: bool,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
 impl Ctx {
     pub(crate) fn new(req: Request, params: Vec<(String, String)>, cache: Cache) -> Ctx {
-        Ctx { req, params, cache, status: 200, headers: Vec::new(), body: Vec::new() }
+        Ctx { req, params, cache, status: 200, answered: false, headers: Vec::new(), body: Vec::new() }
     }
 
     pub fn method(&self) -> &str {
@@ -79,18 +80,25 @@ impl Ctx {
     }
     /// Answers with a plain-text body.
     pub fn string(&mut self, code: u16, text: &str) {
+        self.answered = true;
         self.set_header("Content-Type", "text/plain; charset=utf-8");
         self.status = code;
         self.body = text.as_bytes().to_vec();
     }
     /// Answers with a body you have already serialised as JSON.
     pub fn json_text(&mut self, code: u16, json: &str) {
+        self.answered = true;
         self.set_header("Content-Type", "application/json");
         self.status = code;
         self.body = json.as_bytes().to_vec();
     }
+    /// Whether the response is set (`status`, `string`, `json_text`): a middleware that answers ends its route's chain.
+    pub fn answered(&self) -> bool {
+        self.answered
+    }
     /// Answers with a status and no body.
     pub fn status(&mut self, code: u16) {
+        self.answered = true;
         self.status = code;
         self.body.clear();
     }

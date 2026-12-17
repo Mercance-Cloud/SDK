@@ -99,6 +99,10 @@ func (h *Handler) String(code int, s string) {
 	h.out = []byte(s)
 }
 
+// Answered reports whether the response is set (a status chosen with JSON, String, Status...): a
+// middleware that answers ends its route's chain.
+func (h *Handler) Answered() bool { return h.status != 0 }
+
 // Status responds with a status code and no body.
 func (h *Handler) Status(code int) {
 	h.status = code

@@ -63,3 +63,13 @@ export function enginePattern(pattern: string): string {
   if (i < 0) return "/" + segs.join("/");
   return i === 0 ? "/*" : "/" + segs.slice(0, i).join("/") + "/*";
 }
+
+/** A route as graft-engine matches it: each ":name" segment matches one segment and a trailing "*name" becomes "/*"
+ *  (whatever follows). "/sites/:id/pages/:page" is reported as it is, so graft-engine passes exactly the registered
+ *  paths to the program and answers 404 for the rest. */
+export function routePattern(pattern: string): string {
+  const trimmed = pattern.replace(/^\//, "").replace(/\/$/, "");
+  const segs = trimmed === "" ? [] : trimmed.split("/");
+  if (segs.length > 0 && segs[segs.length - 1].startsWith("*")) segs[segs.length - 1] = "*";
+  return "/" + segs.join("/");
+}

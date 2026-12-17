@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import _http
 from ._link import GraftError, Link
 from ._router import Router
-from ._manifest import Cors, engine_pattern
+from ._manifest import Cors, engine_pattern, route_pattern
 from ._testkit import TestClient
 from .ctx import Cache, Ctx, Refused
 
@@ -32,6 +32,21 @@ def _render(status, headers, body):
     return data
 
 
+def _chain(fns):
+    """One handler running fns in order until one of them answers."""
+    if len(fns) == 1:
+        return fns[0]
+    fns = tuple(fns)
+
+    def run(c):
+        for f in fns:
+            f(c)
+            if c.answered:
+                return
+
+    return run
+
+
 class App:
     """The routes, init steps and cron jobs of one executable."""
 
@@ -47,31 +62,48 @@ class App:
         self._egress = []  # external DNS names declared in code, reported in the manifest
 
     # -- routes ----------------------------------------------------------------------------
-    def route(self, method, pattern, fn=None):
-        """Registers a handler for a method and pattern (`/users/:id`, `/files/*path`): as a decorator,
-        or pass fn directly. A duplicate route raises ValueError, since that is a bug in the program."""
+    def route(self, method, pattern, *fns, fn=None):
+        """Registers a route for a method and pattern (`/users/:id`, `/files/*path`).
+
+        With functions they run in order, middlewares first and the handler last; the chain stops at the first
+        one that answers (c.status, c.string, c.send_json, c.send_bytes), as a middleware that refuses the request
+        does. With none the route is only registered: graft learns it (the manifest reports it) and the program's
+        own router serves it (this SDK answers 404 for it). Used as a decorator, `@app.get("/x")`, the decorated
+        function becomes the route's handler. A duplicate route raises ValueError, since that is a bug."""
+        if fn is not None:
+            fns = fns + (fn,)
+        method = method.upper()
+        self._declare(method, route_pattern(pattern))
+        if fns:
+            self._router.add(method, pattern, _chain(fns))
+            return fns[-1]
 
         def deco(f):
             self._router.add(method, pattern, f)
-            self._declare(method.upper(), engine_pattern(pattern))
             return f
 
-        return deco(fn) if fn is not None else deco
+        return deco
 
-    def get(self, pattern, fn=None):
-        return self.route("GET", pattern, fn)
+    def get(self, pattern, *fns, fn=None):
+        return self.route("GET", pattern, *fns, fn=fn)
 
-    def post(self, pattern, fn=None):
-        return self.route("POST", pattern, fn)
+    def head(self, pattern, *fns, fn=None):
+        return self.route("HEAD", pattern, *fns, fn=fn)
 
-    def put(self, pattern, fn=None):
-        return self.route("PUT", pattern, fn)
+    def post(self, pattern, *fns, fn=None):
+        return self.route("POST", pattern, *fns, fn=fn)
 
-    def delete(self, pattern, fn=None):
-        return self.route("DELETE", pattern, fn)
+    def put(self, pattern, *fns, fn=None):
+        return self.route("PUT", pattern, *fns, fn=fn)
 
-    def patch(self, pattern, fn=None):
-        return self.route("PATCH", pattern, fn)
+    def delete(self, pattern, *fns, fn=None):
+        return self.route("DELETE", pattern, *fns, fn=fn)
+
+    def patch(self, pattern, *fns, fn=None):
+        return self.route("PATCH", pattern, *fns, fn=fn)
+
+    def options(self, pattern, *fns, fn=None):
+        return self.route("OPTIONS", pattern, *fns, fn=fn)
 
     def websocket(self, path, on_connect=None, on_message=None, on_close=None):
         """Serves the WebSocket clients of path (add `route WS <path> <process>` to graft-engine's config).
@@ -260,6 +292,25 @@ class App:
         except Exception:  # noqa: BLE001 - a broken pipe ends the reader; waiting calls are woken below
             pass
         self._link.end_threaded()
+
+    def handle_graft_runs(self, argv=None, rfile=None, wfile=None, errfile=None):
+        """For a program that serves HTTP with its own server and router and uses this App only to tell graft what
+        it serves (routes registered with no function, CORS, egress). Call it first: when graft-engine runs the
+        program to ask (--graft-manifest) or to set it up (--graft-init: init steps and cron jobs), it answers and
+        exits; otherwise it returns None and the program goes on to serve. Cache, cron fires and service calls need
+        run_http(). Called with streams (tests) it returns the exit code instead of exiting."""
+        process_mode = wfile is None
+        argv = sys.argv[1:] if argv is None else argv
+        if "--graft-manifest" not in argv and "--graft-init" not in argv:
+            return None
+        if process_mode:
+            rfile, wfile, errfile = sys.stdin.buffer, sys.stdout.buffer, sys.stderr
+            sys.stdout = sys.stderr  # what the program prints meanwhile must not mix with the reply
+        code = self._run(argv, {}, rfile, wfile, errfile or sys.stderr, 0)
+        if process_mode:
+            wfile.flush()
+            sys.exit(code)
+        return code
 
     def run_http(self, argv=None, env=None, rfile=None, wfile=None, errfile=None, server_address=None):
         """The executable's main in HTTP mode. Called with no arguments it never returns:

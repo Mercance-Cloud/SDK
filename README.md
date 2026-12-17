@@ -14,9 +14,9 @@ cron jobs, WebSockets.
 
 ## Install
 
-- **Go:** `go get github.com/Mercance-Cloud/SDK/go@v0.1.1`, then `import graft "github.com/Mercance-Cloud/SDK/go"`.
+- **Go:** `go get github.com/Mercance-Cloud/SDK/go@v0.2.0`, then `import graft "github.com/Mercance-Cloud/SDK/go"`.
   Versions are tags `go/vX.Y.Z` (a Go module in a subfolder).
-- **Node:** in `package.json`, `"graft": "https://raw.githubusercontent.com/Mercance-Cloud/SDK/node-v0.1.0/node/release/graft-0.1.0.tgz"`
+- **Node:** in `package.json`, `"graft": "https://raw.githubusercontent.com/Mercance-Cloud/SDK/node-v0.2.0/node/release/graft-0.2.0.tgz"`
   (the built package; no git or registry needed, so it installs inside slim build images too).
   Releases are tags `node-vX.Y.Z`: `cd node && npm run build && npm pack --pack-destination release`.
 
@@ -106,11 +106,36 @@ app.run()
 It is written in TypeScript that Node 22.18+ runs directly (`node app.ts`); `npm run build` makes the plain JavaScript and `.d.ts` files in `dist/`, which is what `import "graft"` loads, so it works from `node_modules` too. A config line is `process svc node ./service.mjs`. Test: `cd `node && npm install && npm test` (build, strict type check of the source and the tests, then the tests). Checked on Node 22 only.
 
 
+## Routes, middlewares, and routes that are only registered
+
+A route is an exact path (`/health`), a pattern whose `:name` segments each match one segment
+(`/sites/:id/pages/:page`), or either of those ending in `*name`, which matches whatever follows (`/files/*path`).
+graft-engine matches the same patterns: it passes the program exactly the paths it registered and answers 404
+for the rest. Where two routes match one path the most specific wins (a literal segment beats a `:name`).
+
+A route takes any number of functions. Middlewares and the handler are the same kind of function; they run in
+order, and the chain stops at the first one that answers (sets a status), as a middleware that refuses does:
+
+- Go: `app.GET("/admin/:id", logRequest, requireAdmin, adminPage)`; `h.Answered()` says whether one has answered.
+- Python: `app.get("/admin/:id", log_request, require_admin, admin_page)` (or `@app.get(...)` for one handler); `c.answered`.
+- Node: `app.get("/admin/:id", logRequest, requireAdmin, adminPage)`; `c.answered`.
+- Rust: `app.route("GET", "/admin/:id").with(log_request).with(require_admin).handle(admin_page)`; `c.answered()`.
+
+With no function the route is only registered: `app.GET("/sites/:id")` (Go), `app.get("/sites/:id")` (Python,
+Node), `app.route("GET", "/sites/:id")` (Rust). graft learns it from the manifest, and the program's own router
+serves it (the SDK itself answers 404 for it). That is for a program that serves HTTP with its own server and
+router (an image run in HTTP mode): it registers what it serves, and calls `app.HandleGraftRuns()` (Go),
+`app.handle_graft_runs()` (Python, Rust) or `await app.handleGraftRuns()` (Node) first in its main. When
+graft-engine runs it to ask (`--graft-manifest`) or to set it up (`--graft-init`), that answers and exits; any
+other run goes on to serve. graft-engine asks an HTTP image by running its own entrypoint with the flag, so the
+entrypoint must pass its arguments to the program (`exec ./app "$@"`). An image that does not answer is a plain
+server: its routes are the ones in `mcloud.yaml`.
+
 ## Describing the app, and testing it
 
 Every SDK registers routes and CORS rules in code and can print them: `<program> --graft-manifest` prints one JSON line
-(`{"graft_manifest":1,"sdk":"go","routes":[...],"cors":{...}}`) and exits without serving. Patterns become what the
-engine can route (`/users/:id` is `/users/*`, `/files/*path` is `/files/*`), WebSocket paths are `WS <path>`. CORS is
+(`{"graft_manifest":1,"sdk":"go","routes":[...],"cors":{...}}`) and exits without serving. Patterns are reported as the
+engine matches them (`/users/:id` as it is, `/files/*path` is `/files/*`), WebSocket paths are `WS <path>`. CORS is
 written in code (`app.Cors(...)`/`CorsPath` in Go, `app.cors`/`cors_path` in Rust and Python, `app.cors`/`corsPath` in
 Node); the engine enforces it before it starts the program.
 

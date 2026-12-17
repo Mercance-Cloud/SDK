@@ -19,16 +19,17 @@ def routes(app):
 
 
 class ManifestTest(unittest.TestCase):
-    def test_patterns_become_what_the_engine_can_route(self):
+    def test_patterns_are_reported_as_the_engine_matches_them(self):
         a = graft.App()
         a.get("/", noop)
         a.get("/health", noop)
         a.get("/users/:id", noop)
         a.post("/users/:id/posts", noop)
-        a.get("/users/:id/posts", noop)  # the same engine route as GET /users/:id: listed once
+        a.get("/users/:id/posts", noop)
+        a.get("/users/:id")  # registered again, with no function: listed once
         a.get("/files/*path", noop)
         a.delete("/a/:x/b/:y", noop)
-        self.assertEqual(routes(a), "GET /, GET /health, GET /users/*, POST /users/*, GET /files/*, DELETE /a/*")
+        self.assertEqual(routes(a), "GET /, GET /health, GET /users/:id, POST /users/:id/posts, GET /users/:id/posts, GET /files/*, DELETE /a/:x/b/:y")
 
     def test_websocket_paths_are_ws_routes_and_their_internal_routes_are_not_listed(self):
         a = graft.App()
@@ -71,7 +72,7 @@ class ManifestTest(unittest.TestCase):
         text = out.getvalue().decode()
         self.assertTrue(text.endswith("}\n") and text.count("\n") == 1, text)
         m = json.loads(text)
-        self.assertEqual(m["routes"], [{"method": "GET", "path": "/users/*"}])
+        self.assertEqual(m["routes"], [{"method": "GET", "path": "/users/:id"}])
         self.assertEqual(m["cors"]["default"]["origins"], ["https://app.example.com"])
         self.assertNotIn("HTTP/1.1", text)
 

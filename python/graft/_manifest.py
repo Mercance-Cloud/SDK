@@ -39,3 +39,13 @@ def engine_pattern(pattern):
         if s.startswith(":") or s.startswith("*"):
             return "/" + "/".join(segs[:i]) + "/*" if i else "/*"
     return "/" + "/".join(segs)
+
+
+def route_pattern(pattern):
+    """A route as graft-engine matches it: each ":name" segment matches one segment and a trailing "*name" becomes
+    "/*" (whatever follows). "/sites/:id/pages/:page" is reported as it is, so graft-engine passes exactly the
+    registered paths to the program and answers 404 for the rest."""
+    segs = pattern.strip("/").split("/") if pattern.strip("/") else []
+    if segs and segs[-1].startswith("*"):
+        segs[-1] = "*"
+    return "/" + "/".join(segs)

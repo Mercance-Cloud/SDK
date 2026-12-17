@@ -17,17 +17,18 @@ func routesOf(a *App) []string {
 	return out
 }
 
-func TestManifestTranslatesPatternsToWhatTheEngineCanRoute(t *testing.T) {
+func TestManifestReportsPatternsAsTheEngineMatchesThem(t *testing.T) {
 	a := New()
 	a.GET("/", noop)
 	a.GET("/health", noop)
 	a.GET("/users/:id", noop)
-	a.POST("/users/:id/posts", noop) // another method, same prefix
-	a.GET("/users/:id/posts", noop)  // same engine route as GET /users/:id: listed once
+	a.POST("/users/:id/posts", noop)
+	a.GET("/users/:id/posts", noop)
+	a.GET("/users/:id") // registered again, with no function: listed once
 	a.GET("/files/*path", noop)
 	a.DELETE("/a/:x/b/:y", noop)
 	got := strings.Join(routesOf(a), ", ")
-	want := "GET /, GET /health, GET /users/*, POST /users/*, GET /files/*, DELETE /a/*"
+	want := "GET /, GET /health, GET /users/:id, POST /users/:id/posts, GET /users/:id/posts, GET /files/*, DELETE /a/:x/b/:y"
 	if got != want {
 		t.Fatalf("routes\n got: %s\nwant: %s", got, want)
 	}
@@ -102,7 +103,7 @@ func TestRunWithGraftManifestPrintsTheReportAndDoesNotServe(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &m); err != nil {
 		t.Fatalf("stdout is not one JSON document: %v\n%s", err, out.String())
 	}
-	if m.GraftManifest != 1 || m.SDK != "go" || len(m.Routes) != 1 || m.Routes[0].Path != "/users/*" || m.Cors.Default.Origins[0] != "https://app.example.com" {
+	if m.GraftManifest != 1 || m.SDK != "go" || len(m.Routes) != 1 || m.Routes[0].Path != "/users/:id" || m.Cors.Default.Origins[0] != "https://app.example.com" {
 		t.Fatalf("manifest = %+v", m)
 	}
 	if strings.Contains(out.String(), "HTTP/1.1") {
@@ -123,15 +124,15 @@ func TestManifestCarriesDeclaredEgressHosts(t *testing.T) {
 	}
 }
 
-// A catch-all or parameter at the root is the engine's "/*", which matches
-// every path; "//*" would match none and the program would never see them.
+// A catch-all at the root is the engine's "/*", which matches every path ("//*" would match none);
+// a parameter at the root is one segment.
 func TestManifestRootCatchAllIsTheEnginesSlashStar(t *testing.T) {
 	a := New()
 	a.GET("/*path", noop)
 	a.Handle("OPTIONS", "/*path", noop)
 	a.PUT("/:slug", noop)
 	got := strings.Join(routesOf(a), ", ")
-	want := "GET /*, OPTIONS /*, PUT /*"
+	want := "GET /*, OPTIONS /*, PUT /:slug"
 	if got != want {
 		t.Fatalf("routes\n got: %s\nwant: %s", got, want)
 	}

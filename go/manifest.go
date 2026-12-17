@@ -70,7 +70,18 @@ func (a *App) Egress(hosts ...string) {
 	}
 }
 
-// enginePattern is the route graft-engine can serve for one of this SDK's patterns: an exact path, or `prefix/*`.
+// routePattern is a route as graft-engine matches it: each ":name" segment matches one segment and a
+// trailing "*name" becomes "/*" (whatever follows). "/sites/:id/pages/:page" is reported as it is, so
+// graft-engine passes exactly the registered paths to this program and answers 404 for the rest.
+func routePattern(p string) string {
+	segs := splitPath(p)
+	if len(segs) > 0 && strings.HasPrefix(segs[len(segs)-1], "*") {
+		return "/" + strings.Join(append(segs[:len(segs)-1:len(segs)-1], "*"), "/")
+	}
+	return "/" + strings.Join(segs, "/")
+}
+
+// enginePattern is the prefix form of a pattern, for CORS path rules and WebSocket paths: an exact path, or `prefix/*`.
 // A pattern with a parameter or a wildcard ("/users/:id", "/files/*path") becomes the prefix before its first one
 // ("/users/*"); the app still routes finely inside it.
 func enginePattern(p string) string {

@@ -49,11 +49,37 @@ func New() *App {
 	return &App{router: newRouter(), cache: newCache(l), link: l, cronByKey: map[string]*cronJob{}, bootMicros: -1}
 }
 
-// Handle registers fn for method and pattern ("/users/:id", "/files/*path").
-func (a *App) Handle(method, pattern string, fn HandlerFunc) {
+// Handle registers a route for method and pattern ("/users/:id", "/files/*path").
+//
+// With no function the route is only registered: graft learns it (the manifest reports it, so
+// graft-engine passes it to this program and answers 404 for what is not registered), and the
+// program's own router serves it. When this SDK serves the request itself it answers 404.
+//
+// With functions they run in order, middlewares first and the handler last; the chain stops at
+// the first one that answers (sets a status with JSON, String, Status...), as a middleware that
+// refuses the request does.
+func (a *App) Handle(method, pattern string, fns ...HandlerFunc) {
 	method = strings.ToUpper(method)
-	a.router.add(method, pattern, fn)
-	a.declare(method, enginePattern(pattern))
+	if len(fns) > 0 {
+		a.router.add(method, pattern, chain(fns))
+	}
+	a.declare(method, routePattern(pattern))
+}
+
+// chain runs fns in order until one of them answers.
+func chain(fns []HandlerFunc) HandlerFunc {
+	if len(fns) == 1 {
+		return fns[0]
+	}
+	list := append([]HandlerFunc(nil), fns...)
+	return func(h *Handler) {
+		for _, fn := range list {
+			fn(h)
+			if h.Answered() {
+				return
+			}
+		}
+	}
 }
 
 func (a *App) now() time.Time {
@@ -63,11 +89,13 @@ func (a *App) now() time.Time {
 	return time.Now()
 }
 
-func (a *App) GET(pattern string, fn HandlerFunc)    { a.Handle("GET", pattern, fn) }
-func (a *App) POST(pattern string, fn HandlerFunc)   { a.Handle("POST", pattern, fn) }
-func (a *App) PUT(pattern string, fn HandlerFunc)    { a.Handle("PUT", pattern, fn) }
-func (a *App) DELETE(pattern string, fn HandlerFunc) { a.Handle("DELETE", pattern, fn) }
-func (a *App) PATCH(pattern string, fn HandlerFunc)  { a.Handle("PATCH", pattern, fn) }
+func (a *App) GET(pattern string, fns ...HandlerFunc)     { a.Handle("GET", pattern, fns...) }
+func (a *App) HEAD(pattern string, fns ...HandlerFunc)    { a.Handle("HEAD", pattern, fns...) }
+func (a *App) POST(pattern string, fns ...HandlerFunc)    { a.Handle("POST", pattern, fns...) }
+func (a *App) PUT(pattern string, fns ...HandlerFunc)     { a.Handle("PUT", pattern, fns...) }
+func (a *App) DELETE(pattern string, fns ...HandlerFunc)  { a.Handle("DELETE", pattern, fns...) }
+func (a *App) PATCH(pattern string, fns ...HandlerFunc)   { a.Handle("PATCH", pattern, fns...) }
+func (a *App) OPTIONS(pattern string, fns ...HandlerFunc) { a.Handle("OPTIONS", pattern, fns...) }
 
 type result struct {
 	status int

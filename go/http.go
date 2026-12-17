@@ -64,23 +64,8 @@ func (a *App) ListenAndServe(addr string) error {
 // program serves HTTP on $PORT (8080 when unset), which graft-engine proxies to.
 func (a *App) RunHTTP() int {
 	out := claimStdout()
-	for _, arg := range os.Args[1:] {
-		if arg == "--graft-manifest" {
-			if err := a.printManifest(out); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				return 1
-			}
-			return 0
-		}
-	}
-	for _, arg := range os.Args[1:] {
-		if arg == "--graft-init" {
-			if err := a.runInit(os.Stdin, out); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				return 1
-			}
-			return 0
-		}
+	if code, ran := a.graftRun(os.Args[1:], os.Stdin, out, os.Stderr); ran {
+		return code
 	}
 	w := &wire{w: out}
 	a.link.attach(w)

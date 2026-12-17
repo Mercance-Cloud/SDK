@@ -1,6 +1,6 @@
 [project]
 name = "graft-py"
-version = "0.1.0"
+version = "0.2.0"
 description = "Write a graft-engine executable in Python"
 requires-python = ">=3.9"
 dependencies = []

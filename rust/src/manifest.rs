@@ -131,7 +131,18 @@ fn json_str(s: &str) -> String {
     out
 }
 
-/// The route graft-engine can serve for one of this SDK's patterns: an exact path, or `prefix/*`. A pattern with a
+/// A route as graft-engine matches it: each `:name` segment matches one segment and a trailing `*name` becomes `/*`
+/// (whatever follows). `/sites/:id/pages/:page` is reported as it is, so graft-engine passes exactly the registered
+/// paths to the program and answers 404 for the rest.
+pub(crate) fn route_pattern(pattern: &str) -> String {
+    let mut segs: Vec<String> = split_path(pattern).iter().map(|s| s.to_string()).collect();
+    if segs.last().is_some_and(|s| s.starts_with('*')) {
+        *segs.last_mut().unwrap() = "*".to_string();
+    }
+    format!("/{}", segs.join("/"))
+}
+
+/// The prefix form of a pattern, for CORS path rules and WebSocket paths: an exact path, or `prefix/*`. A pattern with a
 /// parameter or a wildcard (`/users/:id`, `/files/*path`) becomes the prefix before its first one (`/users/*`); the
 /// app still routes finely inside it.
 pub(crate) fn engine_pattern(pattern: &str) -> String {

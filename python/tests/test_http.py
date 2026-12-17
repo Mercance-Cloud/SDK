@@ -32,7 +32,7 @@ class TestHttpMode(unittest.TestCase):
             server.server_close()
         # The manifest still tells the platform, in HTTP mode too.
         self.assertEqual(app.manifest()["egress"], ["api.example.com"])
-        self.assertEqual(app.manifest()["routes"], [{"method": "GET", "path": "/hello/*"}])
+        self.assertEqual(app.manifest()["routes"], [{"method": "GET", "path": "/hello/:name"}])
 
 
 if __name__ == "__main__":

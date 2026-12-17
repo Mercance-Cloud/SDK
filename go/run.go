@@ -26,25 +26,49 @@ func claimStdout() *os.File {
 	return protocol
 }
 
-func (a *App) run(args []string, getenv func(string) string, in io.Reader, out io.Writer, errOut io.Writer) int {
-	entered := time.Now()
+// HandleGraftRuns is for a program that serves HTTP with its own server and router and uses this
+// App only to tell graft what it serves (routes registered with no function, CORS, egress). Call
+// it first in main: when graft-engine runs the program to ask (--graft-manifest) or to set it up
+// (--graft-init: init steps and cron jobs), it answers and exits; otherwise it returns and the
+// program goes on to serve. Cache, cron fires and service calls need the SDK's own server (RunHTTP).
+func (a *App) HandleGraftRuns() {
+	for _, arg := range os.Args[1:] {
+		if arg == "--graft-manifest" || arg == "--graft-init" {
+			out := claimStdout() // what the program prints meanwhile must not mix with the reply
+			code, _ := a.graftRun(os.Args[1:], os.Stdin, out, os.Stderr)
+			os.Exit(code)
+		}
+	}
+}
+
+// graftRun answers graft-engine's own runs of the program: --graft-manifest and --graft-init.
+// ran is false for any other run.
+func (a *App) graftRun(args []string, in io.Reader, out io.Writer, errOut io.Writer) (code int, ran bool) {
 	for _, arg := range args {
 		if arg == "--graft-manifest" {
 			if err := a.printManifest(out); err != nil {
 				fmt.Fprintln(errOut, err)
-				return 1
+				return 1, true
 			}
-			return 0
+			return 0, true
 		}
 	}
 	for _, arg := range args {
 		if arg == "--graft-init" {
 			if err := a.runInit(in, out); err != nil {
 				fmt.Fprintln(errOut, err)
-				return 1
+				return 1, true
 			}
-			return 0
+			return 0, true
 		}
+	}
+	return 0, false
+}
+
+func (a *App) run(args []string, getenv func(string) string, in io.Reader, out io.Writer, errOut io.Writer) int {
+	entered := time.Now()
+	if code, ran := a.graftRun(args, in, out, errOut); ran {
+		return code
 	}
 	// GRAFT_SPAWN_UNIX_NANOS is the wall-clock moment graft-engine asked the OS to
 	// start this process; the gap to now is the boot cost (OS + runtime start).

@@ -4,7 +4,7 @@ import { ByteReader, encodeResponse, MAX_BODY_BYTES, MAX_HEADER_BYTES, Request }
 import type { Headers } from "./http.ts";
 import { GraftError, Link } from "./link.ts";
 import type { Write } from "./link.ts";
-import { corsJson, enginePattern } from "./manifest.ts";
+import { corsJson, enginePattern, routePattern } from "./manifest.ts";
 import type { Cors, Manifest } from "./manifest.ts";
 import { Router } from "./router.ts";
 import { MemTransport, TestClient } from "./testkit.ts";
@@ -69,6 +69,7 @@ export class Ctx {
   #req: Request;
   #app: App;
   #status = 200;
+  #answered = false;
   #headers: Headers = [];
   #out: Buffer = Buffer.alloc(0);
 
@@ -115,7 +116,12 @@ export class Ctx {
   addHeader(name: string, value: string): void {
     this.#headers.push([name, value]);
   }
+  /** Whether the response is set (status, string, json, bytes): a middleware that answers ends its route's chain. */
+  get answered(): boolean {
+    return this.#answered;
+  }
   status(code: number): void {
+    this.#answered = true;
     this.#status = code;
     this.#out = Buffer.alloc(0);
   }
@@ -126,6 +132,7 @@ export class Ctx {
     this.bytes(code, Buffer.from(JSON.stringify(value), "utf8"), "application/json; charset=utf-8");
   }
   bytes(code: number, data: Buffer, contentType: string): void {
+    this.#answered = true;
     this.#status = code;
     this.#out = data;
     this.setHeader("Content-Type", contentType);
@@ -200,6 +207,18 @@ export class Ctx {
 export class Refused extends Error {}
 
 type Handler = (c: Ctx) => void | Promise<void>;
+
+/** One handler running fns in order until one of them answers. */
+function chain(fns: Handler[]): Handler {
+  if (fns.length === 1) return fns[0];
+  const list = [...fns];
+  return async (c: Ctx) => {
+    for (const f of list) {
+      await f(c);
+      if (c.answered) return;
+    }
+  };
+}
 type Init = (cache: Cache) => void | Promise<void>;
 
 export class App {
@@ -228,9 +247,15 @@ export class App {
     return this.#clock();
   }
 
-  route(method: string, pattern: string, fn: Handler): void {
-    this.#router.add(method, pattern, fn);
-    this.#declare(method.toUpperCase(), enginePattern(pattern));
+  /** Registers a route for a method and pattern (`/users/:id`, `/files/*path`).
+   *  With functions they run in order, middlewares first and the handler last; the chain stops at the first one that
+   *  answers (status, string, json, bytes), as a middleware that refuses the request does. With none the route is only
+   *  registered: graft learns it (the manifest reports it) and the program's own router serves it (this SDK answers
+   *  404 for it). */
+  route(method: string, pattern: string, ...fns: Handler[]): void {
+    method = method.toUpperCase();
+    if (fns.length > 0) this.#router.add(method, pattern, chain(fns));
+    this.#declare(method, routePattern(pattern));
   }
 
   #declare(method: string, path: string): void {
@@ -282,20 +307,26 @@ export class App {
   dispatch(req: Request): Promise<{ status: number; headers: Headers; body: Buffer }> {
     return this.#handle(req);
   }
-  get(pattern: string, fn: Handler): void {
-    this.route("GET", pattern, fn);
+  get(pattern: string, ...fns: Handler[]): void {
+    this.route("GET", pattern, ...fns);
   }
-  post(pattern: string, fn: Handler): void {
-    this.route("POST", pattern, fn);
+  head(pattern: string, ...fns: Handler[]): void {
+    this.route("HEAD", pattern, ...fns);
   }
-  put(pattern: string, fn: Handler): void {
-    this.route("PUT", pattern, fn);
+  post(pattern: string, ...fns: Handler[]): void {
+    this.route("POST", pattern, ...fns);
   }
-  delete(pattern: string, fn: Handler): void {
-    this.route("DELETE", pattern, fn);
+  put(pattern: string, ...fns: Handler[]): void {
+    this.route("PUT", pattern, ...fns);
   }
-  patch(pattern: string, fn: Handler): void {
-    this.route("PATCH", pattern, fn);
+  delete(pattern: string, ...fns: Handler[]): void {
+    this.route("DELETE", pattern, ...fns);
+  }
+  patch(pattern: string, ...fns: Handler[]): void {
+    this.route("PATCH", pattern, ...fns);
+  }
+  options(pattern: string, ...fns: Handler[]): void {
+    this.route("OPTIONS", pattern, ...fns);
   }
 
   /** A setup step: runs once, when graft-engine deploys the executable (the run started with --graft-init), in declaration order; never while serving. */
@@ -533,6 +564,14 @@ export class App {
       return text500("response too large");
     }
     return data;
+  }
+
+  /** For a program that serves HTTP with its own server and router and uses this App only to tell graft what it
+   *  serves (routes registered with no function, CORS, egress). Await it first: when graft-engine runs the program to
+   *  ask (--graft-manifest) or to set it up (--graft-init: init steps and cron jobs), it answers and exits; otherwise
+   *  it resolves and the program goes on to serve. Cache, cron fires and service calls need runHttp(). */
+  async handleGraftRuns(argv: string[] = process.argv.slice(2)): Promise<void> {
+    if (argv.includes("--graft-manifest") || argv.includes("--graft-init")) await this.run(argv);
   }
 
   /** The executable's main: the process entry point. `--graft-init` runs setup, anything else serves the batch on stdin to stdout. Never returns. */

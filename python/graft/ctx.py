@@ -52,6 +52,7 @@ class Ctx:
         self._req, self._params, self._link = req, params, link
         self.cache = cache
         self._status, self._headers, self._out = 200, [], b""
+        self._answered = False
         self._query = None
 
     method = property(lambda self: self._req.method)
@@ -84,21 +85,31 @@ class Ctx:
         return json.loads(self._req.body)
 
     # -- responses: the last one set wins ------------------------------------------------
+    @property
+    def answered(self):
+        """Whether the response is set (status, string, send_json, send_bytes): a middleware that answers ends its
+        route's chain."""
+        return self._answered
+
     def status(self, code):
+        self._answered = True
         self._status, self._out = code, b""
 
     def set_header(self, name, value):
         self._headers = [(k, v) for k, v in self._headers if k.lower() != name.lower()] + [(name, value)]
 
     def string(self, code, text):
+        self._answered = True
         self._status, self._out = code, text.encode()
         self.set_header("Content-Type", "text/plain; charset=utf-8")
 
     def send_json(self, code, obj):
+        self._answered = True
         self._status, self._out = code, json.dumps(obj).encode()
         self.set_header("Content-Type", "application/json")
 
     def send_bytes(self, code, data, content_type="application/octet-stream"):
+        self._answered = True
         self._status, self._out = code, bytes(data)
         self.set_header("Content-Type", content_type)
 

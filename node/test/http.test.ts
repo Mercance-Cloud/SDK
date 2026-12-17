@@ -18,5 +18,5 @@ test("http mode serves the registered routes and the manifest still prints", asy
     server.close();
   }
   assert.deepEqual(a.manifest().egress, ["api.example.com"]);
-  assert.deepEqual(a.manifest().routes, [{ method: "GET", path: "/hello/*" }]);
+  assert.deepEqual(a.manifest().routes, [{ method: "GET", path: "/hello/:name" }]);
 });
